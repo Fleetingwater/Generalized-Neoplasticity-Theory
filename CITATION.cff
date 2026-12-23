@@ -1,0 +1,20 @@
+cff-version: "1.2.0"
+message: "Please cite this archive if you use its code, research designs or audit records."
+type: software
+title: "Generalized Neoplasticity Theory (GNT): Open Research Program and Reproducible Exploration Archive"
+authors:
+  - family-names: Chen
+    given-names: Bo
+    email: "chenbo20011017@163.com"
+  - family-names: Li
+    given-names: Zonglin
+    email: "1395830627@qq.com"
+  - family-names: Fan
+    given-names: Zheyu
+    email: "zheyufan5@163.com"
+version: "v1.0.0-archive"
+date-released: "2026-12-23"
+repository-code: "https://github.com/Fleetingwater/Generalized-Neoplasticity-Theory"
+license:
+  - MIT
+  - CC-BY-4.0

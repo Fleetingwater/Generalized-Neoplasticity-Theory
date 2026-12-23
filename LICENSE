@@ -1,0 +1,46 @@
+Generalized Neoplasticity Theory (GNT)
+Licensing by component
+
+1. Source code
+
+All project source code, including scripts and tests, is licensed under
+the MIT License (SPDX identifier MIT).
+
+MIT License
+
+Copyright (c) 2026 Bo Chen, Zonglin Li, Zheyu Fan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+2. Documentation, audit templates and governance specifications
+
+Copyright (c) 2026 Bo Chen, Zonglin Li, Zheyu Fan
+
+Project documentation, audit templates and governance specifications are
+licensed under the Creative Commons Attribution 4.0 International License
+(SPDX identifier CC-BY-4.0). Give appropriate credit, link to the license
+and indicate any changes. The full terms are available at
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+3. Third-party materials
+
+These licenses apply to the authors' contributions. Referenced publications,
+third-party code and source metadata retain their respective terms. No
+rights in third-party materials are granted beyond those held by the authors.
+This distribution includes no restricted third-party raw biological omics data.

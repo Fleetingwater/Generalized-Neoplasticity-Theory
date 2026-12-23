@@ -1,0 +1,66 @@
+{
+  "spec": "B1 v0.3 §9.1",
+  "version": 1,
+  "generator": "B1-BLAKE2b-128-counter-v1",
+  "implementation": "CPython 3.12 stdlib hashlib.blake2b(digest_size=16,key=bytes.fromhex(master_seed_hex)); counter is complete event tuple. No advancing state.",
+  "domain": "SHA256 of UTF-8 B1/v0.3/<pool name>. External testing excluded. Confirmation name only, no seed, access forbidden.",
+  "pools": {
+    "unit_limit_tests": {
+      "domain_sha256": "28e13b8eb8a101652077ffb3373daa88ec95b25beb2d3997a5fd5e287fe66e23",
+      "master_seed_hex": "274fb93d0b61ca8e1226a28fb9c76457",
+      "batches": {
+        "unit": 16,
+        "unit_donor": 16,
+        "unit_calibration": 16
+      }
+    },
+    "w4_exploration_only": {
+      "domain_sha256": "0119e2a62bd4103c6973959321899e455f17c1528c26e16164eab47ca61cc5f1",
+      "master_seed_hex": "d99a2c6fb5e1428ff24c680f7ace6630",
+      "batches": {
+        "exploration": 32,
+        "donor": 32,
+        "calibration": 256
+      }
+    },
+    "w5_confirmation_reserved": {
+      "domain_sha256": "bc113905cd5266b72810af0ee364d7659895f2dca9463641624824f4f5781e2e",
+      "status": "DENY: namespace digest only, no seed provisioned",
+      "batches": {}
+    }
+  },
+  "batch_rule": "Counts are exclusive upper bounds from replicate 0. Calibration and donor require a stratum ID. Donor stratum includes target cell, same replicate index, one complete independent donor per target. Target arms, environments and interventions being paired share paired_design, replicate and event keys. No branch name or call counter.",
+  "encoding": "UTF-8 JSON array, ensure_ascii=True, separators comma and colon, no whitespace. Object ID integer slot or string up/down (packet ID completed by r,n), -1 if absent. Hop index starts at 0, -1 if absent. Draw starts at 0.",
+  "fields": [
+    "domain_sha256",
+    "stage",
+    "batch",
+    "paired_design_or_stratum",
+    "replicate",
+    "tick",
+    "region",
+    "object_id",
+    "operation",
+    "hop",
+    "draw"
+  ],
+  "operations": {
+    "sense_noise": "up: inverse standard normal",
+    "hop_drop": "up/down: each physical hop independently, including repeated regions",
+    "exo_row": "up/down: RMS uniform empirical row with replacement",
+    "exo_drop": "up/down: separate path loss coin for Mean/RMS",
+    "sample_request": "region: Bernoulli future sampling request",
+    "candidate": "source slot: attempt",
+    "death": "original slot: death",
+    "candidate_order": "source slot: permutation key",
+    "vacancy_order": "destination slot: permutation key",
+    "mutation": "birth destination slot: redraw gate",
+    "redraw": "birth destination slot: Q_rho inverse CDF in lexicographic (a,b) order",
+    "migration": "ring: region -1",
+    "movement_slot": "region: uniform over all slots",
+    "r07_success": "reserved model key, no evaluation",
+    "r08_gate": "reserved model key, no evaluation"
+  },
+  "distributions": "Big-endian unsigned digest d. U=(2*d+1)/2^129, Bernoulli U<p. Sort by U then element ID. Discrete uniform floor(size*U). Noise NormalDist.inv_cdf((2*(d>>76)+1)/2^53) on open binary64 grid.",
+  "boundary": "This acceptance uses unit_limit_tests only. No W4 scan, no confirmation or external test. No replacement seeds."
+}
