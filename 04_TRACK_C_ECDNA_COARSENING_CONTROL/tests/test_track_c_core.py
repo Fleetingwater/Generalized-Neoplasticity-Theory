@@ -326,3 +326,135 @@ def test_frozen_wasserstein_and_companion_baseline():
     assert np.allclose(bands,[[-.02,.02],[.08,.12]])
     unsigned=assessment.absolute_risk_bands([0,-.1],np.tile([.01,-.12],(10000,1)))
     assert np.allclose(unsigned,[[0,.02],[.08,.12]])
+
+
+def test_identical_marginals_can_double_exit_risk():
+    from src.prediction import adjacent_cdf_sup
+    n = CFG["budget"]["M_test"]
+    a = np.full((n, P["T"]//P["delta_obs"]), P["N0"])
+    a[:n//2,1:3] = P["N_fail"]+1
+    b = a.copy()
+    b[:,2] = b[::-1,2].copy()
+    assert assessment.marginal_w1(a,b) == 0
+    assert adjacent_cdf_sup(a,b) == 0.5
+    assert [np.mean((y>P["N_fail"]).any(axis=1)) for y in (a,b)] == [0.5,1.0]
+
+
+def test_validation_near_conflict_has_priority():
+    from src.prediction import classify
+    results = [s.FitResult(s.Theta.exact(),ok,(1.,loss),3.,i)
+               for i,(ok,loss) in enumerate([(True,1.),(True,3.),(False,0.)])]
+    assert [r.start for r in s.theta_near(results)] == [0,1]
+    assert classify([(0,.02),(.04,.05)],.03,[False]*2) == "UNIDENTIFIED"
+    assert classify([(0,.02)],.03,[True]) == "IMPRECISE"
+    assert classify([(0,.02)],.03,[False],calibrated=False) == "CALIBRATION_OR_FIT_FAILED"
+
+
+def test_nested_validation_and_training_only_exposure():
+    from src import policy_trials as pt
+    labels = list(pt._domain())
+    grid = [dict(policy=k,val=dict(R_T=float(k!="CIS"),E_T=60)) for k in labels]
+    selected = pt.select_grid(grid)
+    assert len(grid)==33 and selected[pt.NESTED]=="CIS" and selected[pt.FORCED]!="CIS"
+    with pytest.raises(ValueError):
+        pt.select_grid([r for r in grid if r["policy"]!="CIS"])
+    exposures = [12.]*CFG["budget"]["M_train"]
+    frozen = policies.constant_from_training(exposures,split="train")
+    exposures[:] = [60.]*len(exposures)
+    assert frozen.dose==.2
+    with pytest.raises(ValueError):
+        policies.constant_from_training(exposures,split="test")
+
+
+def test_unlabelled_mirror_and_relabelled_moments():
+    from src.shibata import folded_pmf, rho_mom
+    for a in (F(1,2),F(1),F(3)):
+        mu = a/(2*a+1)
+        assert rho_mom(mu,1/(2*a+2)) == 1/(2*a+1)
+        for n in (7,8,17):
+            assert folded_pmf(n,a,a+1)==folded_pmf(n,a+1,a)==folded_pmf(n,a,a)
+    for a,b in ((2,7),(1,4),(3,3)):
+        law = folded_pmf(13,a,b)
+        observed = (sum((2*j-13)**2*p for j,p in law.items())-13)/(13*12)
+        assert rho_mom(F(a,a+b),F(1,a+b+1))==observed
+
+
+def test_uniform_folded_truncation_projection():
+    from src.shibata import Pair, _projection
+    rows = [Pair("sheet","folder","image",x,8-x,.7,.7) for x in range(1,8)]
+    assert _projection(rows,[1]*len(rows),0)==pytest.approx(1/3)
+
+
+@pytest.mark.parametrize("size",[2,4,8])
+def test_panel_matches_directional_switch_and_causal_cutoff(size):
+    from src.particle import Panel, switching
+    theta = s.Theta((1.,6.),.2,tuple(np.arange(size)/10))
+    dose = np.array([0.,.4,1.])
+    counts = np.arange(15).reshape(3,5)*20
+    expected = np.array([[[theta.switch(i,u,n/(n+P["N_fail"])) for i in (0,1)]
+                          for n in ns] for u,ns in zip(dose,counts)])
+    np.testing.assert_array_equal(switching(theta,dose,counts),expected)
+    y = np.full(P["T"]//P["delta_obs"],P["N0"])
+    rows = [SimpleNamespace(y=y,u=np.full(P["T"],u)) for u in dose]
+    def score():
+        return Panel(rows,["fixture"]*3,S1,DET,"fixture","unit")(theta)
+    before = score()
+    for r in rows:
+        r.u[-P["delta_obs"]:] = 1-r.u[-P["delta_obs"]:]
+    assert np.isfinite(before).all()
+    np.testing.assert_array_equal(score(),before)
+
+
+def test_lottery_skips_unaffordable_application_before_last_cheap_one():
+    from src.particle import accept_counts, credit_limits
+    # Check zero, partial and full funding at the same prices.
+    class ExpensiveFirst:
+        def permuted(self,labels,axis):
+            return np.sort(labels,axis=axis)
+    cap = credit_limits(s.Theta.exact(),S1)
+    counts = np.array([[[497,1],[496,1],[100,1]]])
+    apps = np.array([[[1,1],[2,1],[2,1]]])
+    actual = accept_counts(counts,apps,cap,[ExpensiveFirst()])
+    np.testing.assert_array_equal(actual,[[[0,0],[0,1],[2,1]]])
+    # Six R, 491 S cost 497.72 RU, so an R still fits. Eight R and 489 S
+    # leave 2.04 RU, enough only for the S after skipping the R.
+    actual = accept_counts(np.array([[[489,8]]]),np.array([[[1,1]]]),cap,[ExpensiveFirst()])
+    np.testing.assert_array_equal(actual,[[[1,0]]])
+
+
+def test_q1_frozen_iid_and_joint_bands_with_synthetic_arrays(monkeypatch):
+    from src import prediction
+    def batch(value,exits):
+        return SimpleNamespace(y=np.full((200,30),value), R_T=np.arange(200)<exits)
+    def resamples(truth,predictions,**kwargs):
+        # Deterministic bootstrap fixture with two symmetric values, no generated paths.
+        return np.array([[[12000,30000],[0,10]],[[0,18000],[-2,8]]]*5000).transpose(1,0,2)
+    monkeypatch.setattr(prediction,"_bootstrap",resamples)
+    cells = {p:dict(iid_pred=batch(1,0),iid_test=batch(9,0),test=batch(2,1),
+                    predictions={"a":batch(3,0),"b":batch(6,10)}) for p in CFG["Q1"]["P_test"]}
+    scored = prediction.score_holdouts(cells,scenario=S0,init=DET,source_arm="fixture",
+                                       calibrated=True,converged=True,supported=True)
+    for row in scored.values():
+        assert row["L_Y_iid_baseline"]==.02 and row["eps_Y"]==.04
+        assert row["Y_status"]==row["R_status"]=="PASS"
+        assert row["candidates"]["a"]["abs_risk_ci"]==[0,.01]
+        assert row["candidates"]["b"]["L_Y_ci"]==[.0075,.0125]
+
+
+def test_q3_simultaneous_reversal_requires_strict_margin():
+    from src import policy_trials as pt
+    def judge(value):
+        family = []
+        for role,d in (("reference",.12),("primary",value)):
+            row = dict(question="Q3",family=pt.FORCED,role=role,delta_R=d,feasible=True)
+            family.append((row,np.resize([d-.01,d+.01],10000)))
+        pt._judge(family)
+        return row["verdict"]
+    assert judge(-.12)=="REVERSAL"
+    assert judge(-.085)=="NO_REVERSAL_ESTABLISHED"
+
+
+def test_distill_rejects_preflight_before_opening_files():
+    from src.distillation import experiment_tables
+    with pytest.raises(ValueError,match="L2 only"):
+        experiment_tables(None,dict(submode="preflight_calib"))

@@ -47,12 +47,15 @@ def main():
     parser.add_argument("--result-id", required=True)
     parser.add_argument("--mode", choices=("smoke", "w2_shibata", "explore_q1_q2_q3"), default="smoke")
     args = parser.parse_args()
-    if args.mode != "smoke":
-        parser.error("reserved mode, batch distillation unavailable")
     work, _ = read_config()
     folder = external(work / "C" / valid(args.source_run_id))
     if folder.parent.parent != work:
         raise ValueError("invalid source path")
+    result = plain(TRACK / "results" / valid(args.result_id))
+    if result.exists():
+        raise FileExistsError("never replace a previous result")
+    if args.mode != "smoke":
+        return formal(external(folder/args.mode), result, args)
     check_run(folder)
     inputs = {file: sha(plain(folder / file)) for file in ("run.json", "trajectory.json")}
     meta = json.loads((folder / "run.json").read_bytes())
@@ -66,9 +69,6 @@ def main():
             or meta["trajectory_sha256"] != inputs["trajectory.json"]):
         raise ValueError("run identity or provenance mismatch")
     error = verify(json.loads((folder / "trajectory.json").read_bytes()))
-    result = plain(TRACK / "results" / valid(args.result_id))
-    if result.exists():
-        raise FileExistsError("never replace a previous result")
     metrics = io.StringIO()
     writer = csv.writer(metrics, lineterminator="\n")
     writer.writerows([["metric", "value", "unit"], ["ticks", P["T"], "tick"],
@@ -84,7 +84,32 @@ def main():
                     input_sha256=inputs, sample_flow=dict(input=1, included=1, excluded=0,
                     identity="input = included + excluded", exclusions=[]),
                     output_sha256={k:sha256(v.encode()).hexdigest() for k,v in out.items()})
+    publish(result,out,manifest)
+    print("SMOKE_ONLY", result.name, "verified", error, "RU maximum residual")
+
+
+def formal(folder,result,args):
+    from src.distillation import w2_tables, experiment_tables
+    from src.provenance import load_verified, W2, fingerprint
+    meta, summary = load_verified(folder,args.mode,args.source_run_id)
+    out, inputs = (w2_tables(summary) if args.mode==W2 else experiment_tables(folder,summary))
+    inputs.update({"run.json":sha(folder/"run.json"),"summary.json":meta["files"]["summary.json"]})
+    manifest = dict(schema_version="1.0",reproduction_mode=args.mode,submode=meta["submode"],
+                    status="EXPLORATORY_ONLY",source_run_id=args.source_run_id,result_id=result.name,
+                    source_commit=meta["source_commit"],source_dirty=False,
+                    source_sha256=meta["source_sha256"],python=meta["python"],numpy=meta["numpy"],
+                    config_sha256={SPEC.name:meta["config_sha256"],"SPEC.md":meta["spec_sha256"]},
+                    input_sha256=inputs,sample_flow=meta["sample_flow"],
+                    output_sha256={k:sha256(v.encode()).hexdigest() for k,v in out.items()})
+    fingerprint()
+    publish(result,out,manifest)
+    print("EXPLORATORY_ONLY",args.mode,result.name,meta["sample_flow"]["included"],"included")
+
+
+def publish(result,out,manifest):
     out["repro_manifest.json"] = json.dumps(manifest, indent=2, allow_nan=False) + "\n"
+    if any(re.search(r"(?:^|[\s\"',=])(?:/(?:[^/\s]+/|Users\b|home\b|private\b|tmp\b)|~[/\\]|[A-Za-z]:[/\\])",v,re.M) for v in out.values()):
+        raise ValueError("absolute path in release")
     sizes = [len(v.encode()) for v in out.values()]
     total = sum(p.stat().st_size for p in TRACK.rglob("*") if p.is_file())
     if max(sizes) > 200*1024 or total + sum(sizes) > 2*1024**2:
@@ -93,7 +118,6 @@ def main():
     for path, content in out.items():
         with (result / path).open("xb") as f:
             f.write(content.encode())
-    print("SMOKE_ONLY", result.name, "verified", error, "RU maximum residual")
 
 
 if __name__ == "__main__":

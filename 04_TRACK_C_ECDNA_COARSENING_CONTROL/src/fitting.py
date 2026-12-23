@@ -1,0 +1,102 @@
+"""Deterministic parallelism across F3 starts. Data supplied here contain Y,u only."""
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import asdict
+from functools import lru_cache
+import math
+import multiprocessing
+from time import perf_counter
+
+import numpy as np
+
+from .config import CFG, make_rng
+from .particle import Panel
+from .surrogate import FIT, FitResult, Theta, _search, theta_near
+
+FAMILIES = (5, 7, 13)
+
+
+def ident(fit):
+    return f"p{fit.theta.n_params}-s{fit.start}"
+
+
+def _job(dim, start, scenario, init, arm, train, validation, names, val_names):
+    begin = perf_counter()
+    panel = Panel(train, names, scenario, init, arm, "train")
+    valid = Panel(validation, val_names, scenario, init, arm, "val")
+    anchor = Theta.exact(init)
+    if start:
+        generator = make_rng(experiment=f"Q1_fit:{init}",scenario=scenario,
+                             kernel=f"{arm}:{dim}",policy="pooled",split="train",traj_idx=start)
+        x = generator.random(dim)
+    else:
+        x = np.zeros(dim)
+        x[:2] = np.asarray(anchor.loads)/FIT["z_max"]
+        x[2] = anchor.r_fraction
+
+    @lru_cache(maxsize=None)
+    def objective(theta):
+        return math.fsum(panel(theta))
+
+    # The same unit-cube poll and stopping rule as the scalar reference implementation.
+    try:
+        theta, training, converged = _search(x, objective)
+        losses = tuple(map(float, valid(theta)))
+        if not all(map(math.isfinite, (training, *losses))):
+            raise ArithmeticError("nonfinite likelihood")
+    except ArithmeticError as exc:
+        return None, dict(seconds=perf_counter()-begin, failure=type(exc).__name__,
+                          distinct_training_evaluations=objective.cache_info().misses)
+    result = FitResult(theta, bool(converged), losses, training, start)
+    diagnostics = dict(seconds=perf_counter()-begin, distinct_training_evaluations=objective.cache_info().misses)
+    if dim == FAMILIES[0] and start == 0 and arm == "K0_ExactTwoType":
+        # Same evaluation budget, no use for selection. Compare the known embedded
+        # model's training loss to the optimizer's output to isolate search failures.
+        diagnostics["initial_exact_training_nll"] = objective(anchor)
+        diagnostics["initial_exact_validation_nll"] = math.fsum(valid(anchor))
+    return result, diagnostics
+
+
+def fit_registered(train, validation, *, names, val_names, scenario, init, arm, workers, save):
+    starts = FIT["n_starts"]
+    for rows, labels, split in [(train,names,"train"),(validation,val_names,"val")]:
+        expected = CFG["budget"]["M_"+split]
+        if (len(rows) != len(labels) or set(labels)!=set(CFG["Q1"]["P_train"]) or
+                any(labels.count(name)!=expected for name in set(labels))):
+            raise ValueError("invalid training/validation split")
+    fits, log, clocks = [], [], {}
+    all_start = perf_counter()
+    with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+        for dim in FAMILIES:
+            start_clock = perf_counter()
+            jobs = [pool.submit(_job,dim,i,scenario,init,arm,train,validation,names,val_names)
+                    for i in range(starts)]
+            for i, job in enumerate(jobs):
+                result, stats = job.result()
+                if result is not None:
+                    fits.append(result)
+                    record = dict(id=ident(result), **asdict(result), **stats)
+                else:
+                    record = dict(id=f"p{dim}-s{i}", start=i, converged=False,
+                                  validation_nll=None, train_nll=None, **stats)
+                log.append(record)
+                save(record)
+                print(scenario,arm,record["id"],"converged",record["converged"],
+                      "evaluations",stats["distinct_training_evaluations"],
+                      "elapsed",round(perf_counter()-start_clock,2),flush=True)
+            clocks[str(dim)] = perf_counter()-start_clock
+    elapsed = perf_counter()-all_start
+    near = theta_near(fits, val_policies=val_names)
+    counts = {str(d):sum(f.converged for f in fits if f.theta.n_params==d) for d in FAMILIES}
+    summary = dict(family_seconds=clocks, fit_seconds=elapsed, converged=counts,
+                   near=[ident(r) for r in near], reliable=all(counts.values()),
+                   all_starts=[dict(id=r["id"],converged=r["converged"],train_nll=r["train_nll"],
+                                    validation_nll=math.fsum(r["validation_nll"]) if r["validation_nll"] else None,
+                                    failure=r.get("failure"),
+                                    evaluations=r["distinct_training_evaluations"]) for r in log])
+    if near:
+        summary["selected"] = ident(near[0])
+        summary["selected_theta"] = asdict(near[0].theta)
+    if "initial_exact_training_nll" in log[0]:
+        for key in ("initial_exact_training_nll", "initial_exact_validation_nll"):
+            summary[key] = log[0][key]
+    return summary, {ident(f):f.theta for f in near}
