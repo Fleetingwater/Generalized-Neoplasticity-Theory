@@ -1,0 +1,75 @@
+{
+  "status": "SPEC_FROZEN_EXPLORATION_READY",
+  "process": {
+    "T": 60, "delta_obs": 2, "N0": 200, "N_fail": 400,
+    "B": 500.0, "c0": 1.0, "c_rep": 2.0, "d0": 0.03,
+    "lambda_starve": 0.50, "p0": 0.14,
+    "u_max": 1.0, "d_max": 0.22, "K50": 3.0, "hill_n": 2.0,
+    "sigma_floor": 2.0, "sigma_rel": 0.03, "ledger_atol": 1e-12
+  },
+  "initial": {
+    "init_fixed_det": {"N_S": 160, "N_R": 40, "k_S": 0, "k_R": 6},
+    "init_fixed_N_binom": {"p_R": 0.20, "k_S": 0, "k_R": 6}
+  },
+  "scenarios": {
+    "S0_ZeroCopyCost": {"c_k": 0.0, "c_dup": 0.0, "gamma_burden": 0.0},
+    "S1_ModCopyBurden": {"c_k": 0.02, "c_dup": 0.04, "gamma_burden": 0.02}
+  },
+  "kernels": {
+    "K0_ExactTwoType": {"mu": 0.0, "role": "positive_calibration"},
+    "K0_Mendelian": {"mu": 0.01, "role": "reference"},
+    "K1_Binomial": {"role": "primary"},
+    "K2_BetaBinomial": {"rho_K2": [0.10, 0.25], "role": "primary"},
+    "K3_MomentMatched_ZeroFree": {"role": "ablation"},
+    "K4_ExtremeJump": {"role": "ablation"},
+    "K1_Uncoupled_Marginal": {"role": "diagnostic_only"}
+  },
+  "F4": {
+    "rho_asym": "conditional asymmetric latent parameter, unidentified under folding",
+    "rho_mom": "effective second-moment coefficient after random relabeling",
+    "rho_K2": "symmetric scenario only, use both endpoints as separate grid values",
+    "cost_calibration": false
+  },
+  "policies": {
+    "CIS": {"kind": "continuous"},
+    "Intermittent_8on_6off": {"kind": "periodic", "on": 8, "off": 6},
+    "AT_Ref": {"kind": "threshold", "theta_hi": 220, "theta_lo": 120},
+    "AT_Tight": {"kind": "threshold", "theta_hi": 200, "theta_lo": 140},
+    "AT_Wide": {"kind": "threshold", "theta_hi": 260, "theta_lo": 100},
+    "AT_Low": {"kind": "threshold", "theta_hi": 180, "theta_lo": 100}
+  },
+  "Q1": {
+    "P_train": ["CIS", "Intermittent_8on_6off", "AT_Ref"],
+    "P_test": ["AT_Tight", "AT_Wide", "AT_Low"],
+    "true_two_type_q": [0.01, 0.05, 0.05, 0.01],
+    "eps_Y_floor": 0.03, "iid_multiplier": 2.0, "eps_R": 0.08,
+    "score": "mean empirical W1 divided by N_fail"
+  },
+  "Q2": {"transfer_from": "K0_Mendelian", "grid": "Q3", "fixed_after_training": true},
+  "Q3": {
+    "theta_hi": [180, 220, 260, 300], "theta_lo": [80, 110, 140, 170],
+    "m": 2, "max_on": 8, "delta_R": 0.08,
+    "forced_class": "Pi_AT_forced", "nested_class": "Pi_thresh",
+    "exposure_constraint": "per_path", "cap_fraction_of_full": 1.0,
+    "constant_comparator": "mean_train_exposure_over_T"
+  },
+  "budget": {"M_train": 100, "M_val": 100, "M_test": 200, "M_pred": 200},
+  "fit": {
+    "n_starts": 12, "particles": 64, "max_iterations": 80,
+    "initial_step": 0.25, "step_tolerance": 0.01, "z_max": 24.0, "eta_max": 4.0,
+    "near_nll": 2.0, "near_se": 1.0
+  },
+  "inference": {
+    "confidence": 0.95, "bootstrap_reps": 10000, "simultaneous": "max_absolute_centered",
+    "unit": "trajectory", "strata": ["init", "scenario", "kernel", "rho", "policy", "split"]
+  },
+  "rng": {
+    "generator": "PCG64", "derivation": "SHA256(pool|experiment|scenario|kernel|policy|split|traj_idx)",
+    "explore_pool": {"seed_base": 2026122301},
+    "confirm_reserved_pool": {"seed_base": 2026122399, "status": "LOCKED: NEVER CALL IN EXPLORATION"}
+  },
+  "smoke": {
+    "scenario": "S1_ModCopyBurden", "kernel": "K1_Binomial", "policy": "AT_Ref",
+    "init": "init_fixed_det", "experiment": "smoke", "split": "smoke", "traj_idx": 0
+  }
+}

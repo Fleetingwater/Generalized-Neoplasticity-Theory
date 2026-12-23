@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0",
+  "reproduction_mode": "smoke",
+  "status": "SMOKE_ONLY",
+  "source_run_id": "core-check-20261223",
+  "result_id": "core-check-20261223",
+  "source_commit": "dd517c4b94b8fe1d755ba195afbc5b725c47441c",
+  "source_dirty": true,
+  "rng_address": {
+    "scenario": "S1_ModCopyBurden",
+    "kernel": "K1_Binomial",
+    "policy": "AT_Ref",
+    "experiment": "smoke:init_fixed_det",
+    "split": "smoke",
+    "traj_idx": 0
+  },
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "source_sha256": {
+    "assessment.py": "690288e5a70a6cd5c5e0b602708e26980768d5dcbfbdcf48e81e298e17428016",
+    "01_compute.py": "245b083fa911645e33716d66b3385ad68c599463c95571d522d11ad99576e275",
+    "config.py": "2d8c843cb566b4820b2b4df76d18eefaab6a2241197dbc21cc7b22c24ab15d0c",
+    "sim_engine.py": "0403fdd8f4e5415d64875d9090f0fa68ca7168ddddd759bd3aff1ba1e1c36278",
+    "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "02_distill.py": "891e022f8a8b58607b43339e65e98075b6af54a020a3426b7c43da227ba49a5b",
+    "kernels.py": "0af6c1ee5223c5c4fc686a752f16ba2e8c29362aeb748978d0ec7d9c27e25210",
+    "surrogate.py": "838091f78d6fd59240f49e48123cf669feb5d34c1444efbfa88422bcf875a4d1",
+    "policies.py": "52beab5b5007309c9a08532589ac368cfc6d3f3a1720e7bb1f01a3df416438a7"
+  },
+  "config_sha256": {
+    "spec_frozen.json": "93ac4c8c583236a481a05d8d49399636fe818b1a0689a6c4f4a90203858379fc"
+  },
+  "input_sha256": {
+    "run.json": "d07daebd741f9e43d2c715692627e5cd96f04f4dcecadfe6f00bb35ae300754a",
+    "trajectory.json": "ff9bc706ba34a019ab7314f69072b8fd9aac3015b4c3b67a83be45f9a911bb97"
+  },
+  "sample_flow": {
+    "input": 1,
+    "included": 1,
+    "excluded": 0,
+    "identity": "input = included + excluded",
+    "exclusions": []
+  },
+  "output_sha256": {
+    "SUMMARY.md": "045c460c8860f74faf36392a92b08f62020647fec98103256617cb47d2de6671",
+    "key_metrics.csv": "94d78af7ca6b8255e8bc1dc976423c19af21c1ec92de347335b8bf2501c2bc28",
+    "audit_units.csv": "eb402cc26da9c0c4e2eaa4954d6c907bcdc3fc03da655f2e3e7c4d0748665fae"
+  }
+}
