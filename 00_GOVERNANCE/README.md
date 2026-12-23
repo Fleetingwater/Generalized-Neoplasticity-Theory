@@ -1,6 +1,6 @@
 # Governance · 研究治理
 
-[项目首页](../README.md) · [工作流](PARADIGM_WORKFLOW_v1.1.md) · [数学词典](UNIFIED_DICTIONARY_v0.1.md) · [文献与数据台账](LITERATURE_AND_DATA_LEDGER.md)
+[项目首页](../README.md) · [仓库与本地文件管理](REPO_MANAGEMENT_SPEC_v1.0.md) · [工作流](PARADIGM_WORKFLOW_v1.1.md) · [数学词典](UNIFIED_DICTIONARY_v0.1.md) · [文献与数据台账](LITERATURE_AND_DATA_LEDGER.md)
 
 ## Admission and closure · 准入与结项
 

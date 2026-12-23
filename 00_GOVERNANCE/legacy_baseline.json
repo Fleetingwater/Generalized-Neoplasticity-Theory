@@ -1,0 +1,270 @@
+{
+  "baseline_commit": "1f5232c49e5e4339881c4619b64acb5e288cf241",
+  "exceptions": [
+    {
+      "path": "02_TRACK_A_PERTURBATION_RECOVERY/W2_FREEZE_DECISION.md",
+      "blob_oid": "7205593ad1f0f8440bd6886bc2e03d6cad357607",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "02_TRACK_A_PERTURBATION_RECOVERY/W2_GSE222193_IDENTIFIABILITY_v0.2.md",
+      "blob_oid": "89ac302580ae7458762a564e41e27376a2bfdc93",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "02_TRACK_A_PERTURBATION_RECOVERY/outputs/v0.2/GSE222193_identifiability_summary.md",
+      "blob_oid": "50d586e1c47ecb563cac8821ded4843518314ae2",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "02_TRACK_A_PERTURBATION_RECOVERY/outputs/v0.2/GSE224679_identifiability_summary.md",
+      "blob_oid": "f926c0d384245217f9493b1a59014e7c3463cad8",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "02_TRACK_A_PERTURBATION_RECOVERY/outputs/v0.2/GSE224679_sample_inventory.csv",
+      "blob_oid": "7b88cc4f33d6c175ff2da425c6a98345f44cbba9",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "02_TRACK_A_PERTURBATION_RECOVERY/outputs/v0.2/W2_group_replicates.csv",
+      "blob_oid": "1fbbc62f923fc46d1d79377a26f21e6472b6b947",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "02_TRACK_A_PERTURBATION_RECOVERY/scripts/inspect_geo_metadata.py",
+      "blob_oid": "8a15fc25da0bc94989e1d8d588aece6b6df0bdab",
+      "reason": "legacy script location"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/B1_CLOSURE_SUMMARY.md",
+      "blob_oid": "acd2fa13e30b2676662833cd6a0f7263b8795604",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/RESEARCH_SPEC_B1_v0.2_DRAFT.md",
+      "blob_oid": "d57179e6bb156e6fda09ec0490ab3246dafa1677",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/RESEARCH_SPEC_B1_v0.3_LOCK_ADDENDUM.md",
+      "blob_oid": "b952721726d6d3ab002f16dc3796a2063dd06b42",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/RESEARCH_SPEC_B1_v0.3_W3_LOCK_CANDIDATE.md",
+      "blob_oid": "0c888bcd47542e2bb9fca6e16f6264b6eaf435a4",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/RESEARCH_SPEC_B1_v0.4.1_B01_CLOSED.md",
+      "blob_oid": "ee2b6027e24543a73dbba6b9439e67bc16abe3f2",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/RESEARCH_SPEC_B1_v0.4_DESIGN_GATE.md",
+      "blob_oid": "8685981923b1945ae869c122ee1fce8ceb9d385c",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/V03_NEGATIVE_EXPLORATION_RECORD.md",
+      "blob_oid": "5271a6dae4e32f95ce608ba25ea205a34e13e281",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/W1_NEIGHBOR_MODEL_MATRIX_v0.2.md",
+      "blob_oid": "6571985227dd1c3af93ed8b22678c06391b465e9",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/W1_V04_NEIGHBOR_COMPARISON_CONTRACT_v0.1.md",
+      "blob_oid": "b426acb7c4957497e968c347d5ee2d7c9b4431e8",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/W4_LIMIT_VERIFICATION_v1.md",
+      "blob_oid": "d489efd9c26c0a720e5c75c8dba4f011bfa9955f",
+      "reason": "legacy document name"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/configs/v041_prerun_seal.json",
+      "blob_oid": "b1baea64bce5c3150b2e61f6832a67fccfe85f96",
+      "reason": "legacy versioned config"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/configs/w4_v041_rng_event_registry.json",
+      "blob_oid": "f28164a4e3117db5ed23df01e821a0c4c616513b",
+      "reason": "legacy versioned config"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/PRUNED_ARTIFACTS_NOTE.md",
+      "blob_oid": "2cd75a90ad7b84ed60a9332fa5b2701c57461098",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/PRUNED_SHA256.csv.gz",
+      "blob_oid": "9a6ac516ff88722116596e344a34a6ce359e5a70",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1/W4_EXPLORATION_SUMMARY_v0.1.md",
+      "blob_oid": "cb0664799fc0a702d536ca3273b80005dabbb34c",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1/audit.csv",
+      "blob_oid": "ac26a2f6f3fd5e91781310371c9caf921ac62df9",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1/calibration_laws.csv",
+      "blob_oid": "e04166c7aa29b7338a2862eb150edea6e546a2b6",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1/complete.json",
+      "blob_oid": "d571be42b3ec060cbe51d290bd56e1c9d4c3f049",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1/contrasts.csv",
+      "blob_oid": "ca42b9a8bd33b811bf7f6124073294f3134b5fa3",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1/jobs.csv",
+      "blob_oid": "301b7548447095596d5cb28d0382fcedb567e24a",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1/manifest.csv",
+      "blob_oid": "ff6ff5d5618cee32832c7e16105a36f277aeb373",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1/plan.json",
+      "blob_oid": "7504d46c8ae905e767a90e9e5ae17af66d2e591e",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1/runtime.csv",
+      "blob_oid": "7a2d7c4bf6eae2bb037727ecb015a3267cbf65fb",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1_diagnostics/SCHEMA_AUDIT.md",
+      "blob_oid": "c7364225713c59c1d82efbbe00969bdd42ba7b94",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1_diagnostics/W4_V01_LOG_DIAGNOSTICS_REPORT.md",
+      "blob_oid": "7481a708e2061fddbcd9848fbeea359c65982b09",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1_diagnostics/diag1_path_changes.csv",
+      "blob_oid": "bd5ad80634694caed2c941d4f7bff563397d7a7d",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1_diagnostics/diag2_timeout_by_setting.csv",
+      "blob_oid": "5835e0ad5d96934a1b07dc050657608789766d2b",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1_diagnostics/diag3_exit_summary.csv",
+      "blob_oid": "edaf4695bb16e41bd26ed8e3063e4c804d41ccbf",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1_diagnostics/diag3_kernel_summary.csv",
+      "blob_oid": "ebae9b4802bec887a91fef95c6b0a507269f61d6",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1_diagnostics/diag3_rescue_pairs.csv",
+      "blob_oid": "620c97d3f15310a1c7f66b738624bad45876b276",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.1_diagnostics/extraction_manifest.csv",
+      "blob_oid": "aa18a7a47499ed1c2450bc8b06e2138efc7e2f40",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/W4_V041_EXPLORATION_SUMMARY.md",
+      "blob_oid": "f91b5d7bb2ee6853898ac6f86c0fcb1a5954b5fb",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/cell_summary.csv",
+      "blob_oid": "9a957a3799b5dbd5c492acd7e8744c124d3f52fd",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/factor_descriptives.csv",
+      "blob_oid": "4e97aaa96fa20d0386fcfa625eb6a4927175772e",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/job_timing.csv",
+      "blob_oid": "b4964aba87f0879d44b2ab62963bfbc48c553185",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/manifest_sha256.json",
+      "blob_oid": "f33014f1b92adc561318b820938cfdfd19df9b35",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/packet_chain.csv",
+      "blob_oid": "806fe08ffbe67ee94cccfae70a214361bfa60e4c",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/plan.json",
+      "blob_oid": "60a690e5ef3c4dfd1409477bb252c5ae2a0fd860",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/primary_contrasts.csv",
+      "blob_oid": "79f0a4ec4f90c4ba10c459caee55ec96d9f3c3a4",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/tick_audit.csv",
+      "blob_oid": "20133a3ef81b1b0a00573d857a74ee2c2363e59a",
+      "reason": "legacy outputs layout"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/scripts/extract_w4_v01_diagnostics.py",
+      "blob_oid": "767819daa3e73bf882a5ab268f0bc25b41f4c553",
+      "reason": "legacy script location"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/scripts/run_w4_exploration.py",
+      "blob_oid": "c1fefd5196c11ef34179e84ee93665fa0430f4c7",
+      "reason": "legacy script location"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/scripts/run_w4_v041_exploration.py",
+      "blob_oid": "3503395e2a2cb80a816e50ed32127f408f65d338",
+      "reason": "legacy script location"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/scripts/w4_report.py",
+      "blob_oid": "4ecd1fcb94c5c0977b651778c9607bb1eac70ec6",
+      "reason": "legacy script location"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/scripts/w4_statistics.py",
+      "blob_oid": "665235ee041340badd02f5262f000ff179719ca5",
+      "reason": "legacy script location"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/scripts/w4_verify.py",
+      "blob_oid": "4305c5fa88f0aa037787ca3c7545b7f026d56358",
+      "reason": "legacy script location"
+    }
+  ]
+}

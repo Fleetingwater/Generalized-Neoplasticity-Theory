@@ -1,0 +1,2 @@
+#!/bin/sh
+exec python3 -B scripts/pre_push_check.py --mode push --remote-name "$1" --remote-url "$2"

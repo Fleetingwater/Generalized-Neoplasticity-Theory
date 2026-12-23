@@ -1,0 +1,34 @@
+{
+  "artifacts": [
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/RESEARCH_SPEC_B1_v0.4_DESIGN_GATE.md",
+      "sha256": "737ab4cbec78b18182e01bc658c84037e3269559aa3fbd19b9c16d6a1ce4bfc5",
+      "basis": "test_v041_signed_bytes_fields_and_order / verify_bindings"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/W1_V04_NEIGHBOR_COMPARISON_CONTRACT_v0.1.md",
+      "sha256": "198d8ae1e30c724059d4a904c7ae87e53d7861c1eace9792d64cd36b4a27e02f",
+      "basis": "test_v041_signed_bytes_fields_and_order / verify_bindings"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/RESEARCH_SPEC_B1_v0.4.1_B01_CLOSED.md",
+      "sha256": "7db6412cccbe07f0dbdf8ce6cf984c76391a34f80e6ece51823deae6bb16337e",
+      "basis": "test_v041_signed_bytes_fields_and_order / verify_bindings"
+    },
+    {
+      "path": "00_GOVERNANCE/reviews/B1_V04_B01_CLOSURE_AUDIT_2026-12-22.md",
+      "sha256": "c563efe94e0f8ae00f5846da29cc4e4616581ac805495d59162131c343330a98",
+      "basis": "test_v041_signed_bytes_fields_and_order / verify_bindings"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/configs/w4_rng_event_registry.json",
+      "sha256": "9d59025235ca523cb89134067644c9fb54c3eec5e0f0f758feb225153c453211",
+      "basis": "tests/conftest.py / gnt_b1.rng.SEAL"
+    },
+    {
+      "path": "03_TRACK_B_RESOURCE_GOVERNANCE/configs/w4_v041_rng_event_registry.json",
+      "sha256": "9c14c054daca545a4517f04dde0fa40da582b4755fbb405f799e79a4834aa2db",
+      "basis": "test_v041_registry_address_isolation_without_draws / registry"
+    }
+  ]
+}

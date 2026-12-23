@@ -15,3 +15,14 @@ __pycache__/
 **/outputs/**/native/
 **/outputs/limits/
 **/outputs/tmp/
+
+# BEGIN GNT managed
+**/work/
+**/scratch/
+**/__pycache__/
+**/.pytest_cache/
+**/.venv/
+.env
+.env.*
+.DS_Store
+# END GNT managed
