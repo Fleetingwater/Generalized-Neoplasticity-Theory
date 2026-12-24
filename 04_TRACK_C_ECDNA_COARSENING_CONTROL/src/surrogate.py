@@ -89,7 +89,96 @@ def observation_logpmf(y, n, process):
     return hi + math.log(-math.expm1(lo-hi))
 
 
-def _filter(theta, tr, scenario, init, rng, p, count):
+class _OrderedTransition:
+    """Likelihood-only step with the scalar engine's exact order of random draws.
+
+    Precompute two-type rates in batches across particles. Do not construct unused
+    ledgers. Keep the ragged per-particle lotteries on their original stream.
+    """
+    def __init__(self, theta, scenario, p):
+        from .sim_engine import _prices
+        self.theta, self.p = theta, p
+        c = CFG["scenarios"][scenario]
+        _, cost = _prices(p["B"], p["c0"], c["c_k"], p["c_rep"], c["c_dup"], theta.loads)
+        self.b, _, _, _, _, self.cs, self.cr, ds, dr = cost
+        self.prices = (ds, dr)
+        z = np.asarray(theta.loads)
+        self.rate = p["p0"] / (1 + c["gamma_burden"] * z)
+        self.den = 1 + (z / p["K50"]) ** p["hill_n"]
+        self.eta = np.asarray(theta.eta)
+
+    def __call__(self, states, u, rng):
+        from .particle import switching
+        p = self.p
+        if not 0 <= u <= p["u_max"]:
+            raise ValueError("invalid action")
+        n = np.fromiter(map(len, states), np.int64, len(states))
+        r = np.fromiter(map(np.count_nonzero, states), np.int64, len(states))
+        # Python integers keep the same exact decimal price arithmetic as step().
+        requested = [a*self.cs + b*self.cr for a, b in zip((n-r).tolist(), r.tolist())]
+        phi = np.array([self.b / value if value > self.b else 1.0 for value in requested])
+        drug = p["d_max"] * u / self.den
+        survive = (1-p["d0"]) * (1-p["lambda_starve"] * (1-phi[:, None])) * (1-drug)
+        rate = self.rate / (1 + self.eta * np.column_stack((r, n-r)) / p["N_fail"])
+        q = switching(self.theta, np.asarray([u]), n[None, :])[0]
+        result = []
+        for i, state in enumerate(states):
+            living = state[rng.random(len(state)) < survive[i, state]]
+            applicants = np.flatnonzero(rng.random(len(living)) < rate[i, living])
+            # Permuting survivor offsets or their original indices uses the same
+            # permutation. Remaining cells must still precede both daughter blocks.
+            order = rng.permutation(applicants)
+            balance = max(self.b - requested[i], 0)
+            if len(order) * self.prices[1] > balance:
+                accepted = []
+                for j in order:
+                    cost = self.prices[living[j]]
+                    if cost <= balance:
+                        accepted.append(j)
+                        balance -= cost
+                order = np.asarray(accepted, dtype=np.intp)
+            mothers = living[order]
+            keep = np.ones(len(living), dtype=bool)
+            keep[order] = False
+            prob = q[i, mothers]
+            if prob.any():
+                left, right = mothers ^ (rng.random((2, len(order))) < prob)
+            else:
+                left = right = mothers
+            result.append(np.concatenate((living[keep], left, right)))
+        return result
+
+
+class TrainingLikelihood:
+    """Prepared count filter for the production optimizer, scoped to one start.
+
+    On CIS the zero-dose coefficients have zero weight. Reuse only that exact
+    subvector of the objective, preserving the original row order and fsum.
+    Validation is always scored on its separate panel.
+    """
+    def __init__(self, panel, names):
+        self.panel = panel
+        self.cis = names.count("CIS")
+        self.cache = {}
+        self.hits = 0
+        if (not 0 < self.cis < len(names) or any(k != "CIS" for k in names[:self.cis])
+                or not np.all(panel.u[:self.cis] == CFG["process"]["u_max"])):
+            self.cis = 0
+
+    def __call__(self, theta):
+        if not self.cis or len(theta.q) == 2:
+            return math.fsum(self.panel(theta))
+        key = theta.loads, theta.r_fraction, theta.eta, theta.q[1::2], any(theta.q)
+        if key in self.cache:
+            self.hits += 1
+            rest = self.panel(theta, start_row=self.cis)
+            return math.fsum(np.concatenate((self.cache[key], rest)))
+        losses = self.panel(theta)
+        self.cache[key] = losses[:self.cis].copy()
+        return math.fsum(losses)
+
+
+def _filter(theta, tr, scenario, init, rng, p, count, advance=None):
     """Bootstrap filter. Score before conditioning, then propagate with past actions."""
     gap = p["delta_obs"]
     if not 1 <= len(tr.y) <= len(range(0, p["T"], gap)) or len(tr.u) < gap*(len(tr.y)-1):
@@ -100,8 +189,11 @@ def _filter(theta, tr, scenario, init, rng, p, count):
         if j:
             # No u at or after j*gap is conditioned on here.
             for t in range((j-1)*gap, j*gap):
-                states = [step(s, tr.u[t], rng, kernel="surrogate", scenario=scenario,
-                               theta=theta, process=p)[0] for s in states]
+                if advance is None:
+                    states = [step(s, tr.u[t], rng, kernel="surrogate", scenario=scenario,
+                                   theta=theta, process=p)[0] for s in states]
+                else:
+                    states = advance(states, tr.u[t], rng)
         logs = np.array([observation_logpmf(y, len(s), p) for s in states])
         peak = logs.max()
         weights = np.exp(logs-peak)
@@ -123,14 +215,15 @@ def _names(trajectories, labels):
 def causal_predictive_nll(theta, trajectories, *, scenario=DEFAULT_SCENARIO,
                           init="init_fixed_det", split="train", policy_names=None,
                           particles=None, process=None, return_terms=False,
-                          source_arm="surrogate"):
-    """Sum path NLLs, or return [trajectory, observation] NLL terms. Only y,u are read."""
+                          source_arm="surrogate", reference=False):
+    """Sum NLLs or return terms. reference=True retains the full ledger oracle."""
     count = FIT["particles"] if particles is None else particles
     if not isinstance(count, int) or count <= 0:
         raise ValueError("positive particle count required")
     p = CFG["process"] if process is None else process
     rows = tuple(trajectories)
     labels = _names(rows, policy_names)
+    advance = None if reference or process is not None else _OrderedTransition(theta, scenario, p)
     seen = Counter()
     terms = []
     for tr, label in zip(rows, labels):
@@ -138,7 +231,7 @@ def causal_predictive_nll(theta, trajectories, *, scenario=DEFAULT_SCENARIO,
         rng = make_rng(experiment=f"Q1_filter:{init}", scenario=scenario, kernel=source_arm,
                        policy=label, split=split, traj_idx=seen[label])
         seen[label] += 1
-        terms.append(_filter(theta, tr, scenario, init, rng, p, count))
+        terms.append(_filter(theta, tr, scenario, init, rng, p, count, advance))
     return np.asarray(terms) if return_terms else math.fsum(map(math.fsum, terms))
 
 

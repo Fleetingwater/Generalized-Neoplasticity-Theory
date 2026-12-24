@@ -1,5 +1,5 @@
 """Deterministic parallelism across F3 starts. Data supplied here contain Y,u only."""
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict
 from functools import lru_cache
 import math
@@ -10,7 +10,7 @@ import numpy as np
 
 from .config import CFG, make_rng
 from .particle import Panel
-from .surrogate import FIT, FitResult, Theta, _search, theta_near
+from .surrogate import FIT, FitResult, Theta, TrainingLikelihood, _search, theta_near
 
 FAMILIES = (5, 7, 13)
 
@@ -33,9 +33,11 @@ def _job(dim, start, scenario, init, arm, train, validation, names, val_names):
         x[:2] = np.asarray(anchor.loads)/FIT["z_max"]
         x[2] = anchor.r_fraction
 
+    likelihood = TrainingLikelihood(panel, names)
+
     @lru_cache(maxsize=None)
     def objective(theta):
-        return math.fsum(panel(theta))
+        return likelihood(theta)
 
     # The same unit-cube poll and stopping rule as the scalar reference implementation.
     try:
@@ -47,7 +49,9 @@ def _job(dim, start, scenario, init, arm, train, validation, names, val_names):
         return None, dict(seconds=perf_counter()-begin, failure=type(exc).__name__,
                           distinct_training_evaluations=objective.cache_info().misses)
     result = FitResult(theta, bool(converged), losses, training, start)
-    diagnostics = dict(seconds=perf_counter()-begin, distinct_training_evaluations=objective.cache_info().misses)
+    diagnostics = dict(seconds=perf_counter()-begin, cis_cache_hits=likelihood.hits,
+                       nfev=objective.cache_info().hits+objective.cache_info().misses,
+                       distinct_training_evaluations=objective.cache_info().misses)
     if dim == FAMILIES[0] and start == 0 and arm == "K0_ExactTwoType":
         # Same evaluation budget, no use for selection. Compare the known embedded
         # model's training loss to the optimizer's output to isolate search failures.
@@ -65,29 +69,37 @@ def fit_registered(train, validation, *, names, val_names, scenario, init, arm, 
             raise ValueError("invalid training/validation split")
     fits, log, clocks = [], [], {}
     all_start = perf_counter()
+    # Starts have independent addresses. Queue larger families first so that
+    # their long-running polls can overlap subsequent smaller jobs.
+    completed = {}
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-        for dim in FAMILIES:
-            start_clock = perf_counter()
-            jobs = [pool.submit(_job,dim,i,scenario,init,arm,train,validation,names,val_names)
-                    for i in range(starts)]
-            for i, job in enumerate(jobs):
-                result, stats = job.result()
-                if result is not None:
-                    fits.append(result)
-                    record = dict(id=ident(result), **asdict(result), **stats)
-                else:
-                    record = dict(id=f"p{dim}-s{i}", start=i, converged=False,
-                                  validation_nll=None, train_nll=None, **stats)
-                log.append(record)
-                save(record)
-                print(scenario,arm,record["id"],"converged",record["converged"],
-                      "evaluations",stats["distinct_training_evaluations"],
-                      "elapsed",round(perf_counter()-start_clock,2),flush=True)
-            clocks[str(dim)] = perf_counter()-start_clock
+        jobs = {pool.submit(_job,dim,i,scenario,init,arm,train,validation,names,val_names):(dim,i)
+                for dim in reversed(FAMILIES) for i in range(starts)}
+        for job in as_completed(jobs):
+            dim, i = jobs[job]
+            result, stats = job.result()
+            elapsed = perf_counter()-all_start
+            if result is not None:
+                record = dict(id=ident(result), **asdict(result), **stats)
+            else:
+                record = dict(id=f"p{dim}-s{i}", start=i, converged=False,
+                              validation_nll=None, train_nll=None, **stats)
+            completed[dim, i] = result, record, elapsed
+            save(record)
+            print(scenario,arm,record["id"],"converged",record["converged"],
+                  "evaluations",stats["distinct_training_evaluations"],
+                  "elapsed",round(elapsed,2),flush=True)
     elapsed = perf_counter()-all_start
+    for dim in FAMILIES:
+        family = [completed[dim,i] for i in range(starts)]
+        # Wall spans overlap. Only fit_seconds measures time for all starts.
+        clocks[str(dim)] = max(t for _,_,t in family) - min(t-r["seconds"] for _,r,t in family)
+        fits.extend(f for f,_,_ in family if f is not None)
+        log.extend(r for _,r,_ in family)
     near = theta_near(fits, val_policies=val_names)
     counts = {str(d):sum(f.converged for f in fits if f.theta.n_params==d) for d in FAMILIES}
-    summary = dict(family_seconds=clocks, fit_seconds=elapsed, converged=counts,
+    summary = dict(family_seconds=clocks, family_spans_overlap=True,
+                   fit_seconds=elapsed, converged=counts,
                    near=[ident(r) for r in near], reliable=all(counts.values()),
                    all_starts=[dict(id=r["id"],converged=r["converged"],train_nll=r["train_nll"],
                                     validation_nll=math.fsum(r["validation_nll"]) if r["validation_nll"] else None,

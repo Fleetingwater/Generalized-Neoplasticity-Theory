@@ -43,29 +43,51 @@ def accept_counts(counts, applications, cap, streams):
     partial = ~full & ~none
     if not partial.any():
         return out
-    # Shuffle a padded row of identical S/R labels. Removing null entries leaves
-    # a uniform order. No order randomness is needed for all-or-none outcomes.
-    for row in np.flatnonzero(partial.any(axis=1)):
-        which = np.flatnonzero(partial[row])
-        na, nb = a[row,which], b[row,which]
-        ss, rr = s[row,which,None], r[row,which,None]
-        j = np.arange((na+nb).max())
-        labels = (j < na[:,None]).astype(np.int8) - (j >= na[:,None]) * (j < (na+nb)[:,None])
-        order = streams[row].permuted(labels, axis=1)
-        left = np.cumsum(order == 1, axis=1)
-        right = np.cumsum(order == -1, axis=1)
-        fits = rr + 2*right <= cap[ss + 2*left]
-        ns = (fits & (order == 1)).sum(axis=1)
-        nr = (fits & (order == -1)).sum(axis=1)
-        # First rejection leaves less than one R cost (< two S costs).
-        # The rest can therefore fund at most one more S, regardless of order.
-        ns += (ns < na) & (rr[:,0] + 2*nr <= cap[ss[:,0] + 2*ns + 2])
-        out[row,which,0], out[row,which,1] = ns, nr
+    # Batch the prefix accounting, but keep EXACTLY the original shuffle width per
+    # trajectory. Padding to the global width during the shuffle would advance PCG64.
+    row, col = np.nonzero(partial)
+    na, total = a[row, col], (a + b)[row, col]
+    starts = np.r_[0, np.flatnonzero(np.diff(row)) + 1]
+    ends = np.r_[starts[1:], row.size]
+    widths = np.maximum.reduceat(total, starts)
+    j = np.arange(widths.max())
+    order = (j < na[:, None]).astype(np.int8) - ((j >= na[:, None]) & (j < total[:, None]))
+    for i, start, end, width in zip(row[starts], starts, ends, widths):
+        block = order[start:end, :width]
+        block[:] = streams[i].permuted(block, axis=1)
+
+    # At most 500 applicants under the registered budget. The cumulative
+    # counts include the first rejected application, which we subtract below.
+    left = np.cumsum(order == 1, axis=1, dtype=np.int32)
+    right = np.cumsum(order == -1, axis=1, dtype=np.int32)
+    ss, rr = s[row, col], r[row, col]
+    rejected = rr[:, None] + 2*right > cap[ss[:, None] + 2*left]
+    ix = np.arange(row.size), rejected.argmax(axis=1)
+    ns = left[ix] - (order[ix] == 1)
+    nr = right[ix] - (order[ix] == -1)
+    # A rejected R costs less than two S, so at most one further S can win.
+    ns += (ns < na) & (rr + 2*nr <= cap[ss + 2*ns + 2])
+    out[row, col, 0], out[row, col, 1] = ns, nr
     return out
 
 
 def _binomial(streams, trials, probabilities):
     return np.array([g.binomial(n,p) for g,n,p in zip(streams,trials,probabilities)])
+
+
+def _parents(cdf, tickets):
+    """Row-wise searchsorted(side='right') without adding floating point offsets."""
+    width = cdf.shape[1]
+    if width & (width - 1):
+        return np.array([a.searchsorted(u, side="right") for a, u in zip(cdf, tickets)])
+    # The last normalized cumulative weight is 1, every ticket is < 1.
+    step = width // 2
+    rows = np.arange(len(cdf))[:, None]
+    indices = np.zeros(tickets.shape, dtype=np.intp)
+    while step:
+        indices += (cdf[rows, indices + step - 1] <= tickets) * step
+        step //= 2
+    return indices
 
 
 def switching(theta, dose, n):
@@ -86,7 +108,7 @@ def transition(states, theta, scenario, dose, streams, cap):
     """Vectorized implementation of steps 2–5 on a batch of filtered S/R counts."""
     c = CFG["scenarios"][scenario]
     z = np.asarray(theta.loads)
-    n = states.sum(axis=-1)
+    n = states[..., 0] + states[..., 1]
     requested = states @ (P["c0"] + c["c_k"] * z)
     phi = P["B"] / np.maximum(P["B"], requested)
     survival = (1-P["d0"]) * (1-P["lambda_starve"]*(1-phi))
@@ -98,7 +120,17 @@ def transition(states, theta, scenario, dose, streams, cap):
     wins = accept_counts(states, applicants, cap, streams)
     new = alive + wins
     if any(theta.q):
-        changes = _binomial(streams, 2*wins, switching(theta, dose, n))
+        prob = switching(theta, dose, n)
+        # Zero probabilities or zero trials consume no NumPy PCG64 draws.
+        active = ((prob != 0) & (wins != 0)).any(axis=(1, 2))
+        if active.all():
+            changes = _binomial(streams, 2*wins, prob)
+        else:
+            changes = np.zeros_like(wins)
+            if active.any():
+                indices = np.flatnonzero(active)
+                changes[indices] = _binomial([streams[i] for i in indices],
+                                              2*wins[indices], prob[indices])
         new += changes[...,::-1] - changes
     return new
 
@@ -124,10 +156,10 @@ class Panel:
             raise ValueError("expected complete training observations")
         self.logpmf = np.stack([_emission(i,self.bound) for i in range(int(self.y.max())+1)])
 
-    def __call__(self, theta):
+    def __call__(self, theta, *, start_row=0):
         cap = credit_limits(theta,self.scenario)
         streams = []
-        for seed in self.seeds:
+        for seed in self.seeds[start_row:]:
             bit = np.random.PCG64(0)
             bit.state = seed
             streams.append(np.random.Generator(bit))
@@ -143,19 +175,18 @@ class Panel:
         losses = np.zeros(len(streams))
         row = np.arange(len(streams))[:,None]
         gap = P["delta_obs"]
-        for j, observed in enumerate(self.y.T):
+        for j, observed in enumerate(self.y[start_row:].T):
             if j:
                 for t in range((j-1)*gap, j*gap):
-                    states = transition(states, theta, self.scenario, self.u[:,t], streams, cap)
-            logs = self.logpmf[observed[:,None],states.sum(axis=-1)]
+                    states = transition(states, theta, self.scenario, self.u[start_row:, t], streams, cap)
+            logs = self.logpmf[observed[:,None],states[..., 0] + states[..., 1]]
             peak = logs.max(axis=1)
             weights = np.exp(logs-peak[:,None])
             cdf = np.cumsum(weights,axis=1)
             losses -= peak + np.log(cdf[:,-1]/m)
             if j+1 < self.y.shape[1]:
                 cdf /= cdf[:, -1:]
-                parents = np.array([np.searchsorted(c,u,side="right")
-                                    for c,u in zip(cdf,tickets[:,j])])
+                parents = _parents(cdf, tickets[:, j])
                 states = states[row,parents]
         if not np.isfinite(losses).all():
             raise ArithmeticError("filter produced a nonfinite score")

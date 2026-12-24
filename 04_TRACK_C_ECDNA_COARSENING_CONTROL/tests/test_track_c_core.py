@@ -458,3 +458,60 @@ def test_distill_rejects_preflight_before_opening_files():
     from src.distillation import experiment_tables
     with pytest.raises(ValueError,match="L2 only"):
         experiment_tables(None,dict(submode="preflight_calib"))
+
+
+def test_causal_predictive_nll_matches_ordered_reference():
+    from src.particle import Panel, _parents, accept_counts, credit_limits
+    rows = [SimpleNamespace(y=(200,210,240,275,305,350,400,420,411,390,400,395),
+                            u=(0.,)*12 + (1.,)*12),
+            SimpleNamespace(y=(200,175,150,120,113,102,91,85,73,66,60,58),
+                            u=(1.,)*24)]
+    for scenario in (S0,S1):
+        for theta in (s.Theta.exact(),s.Theta.true_two_type(),
+                      s.Theta((.57,6.23),.2,(.13,.18,.21,.16,.17,.03,.01,.2),(1.5,2.1))):
+            opts = dict(scenario=scenario,init=DET,particles=8,split="unit",
+                        source_arm=k.EXACT,policy_names=["off_on","on"])
+            ref = s.causal_predictive_nll(theta,rows,reference=True,return_terms=True,**opts)
+            fast = s.causal_predictive_nll(theta,rows,return_terms=True,**opts)
+            np.testing.assert_array_equal(fast,ref)
+            assert s.causal_predictive_nll(theta,rows,**opts)==math.fsum(map(math.fsum,ref))
+
+    # A repeated CDF value, an exact tie, and the largest valid ticket.
+    cdf=np.array([[0.,.25,.25,1.],[.1,.1,.8,1.]])
+    tickets=np.array([[0.,.25,.99,.1],[.1,.8,.2,np.nextafter(1.,0.)]])
+    np.testing.assert_array_equal(_parents(cdf,tickets),
+                                  [np.searchsorted(a,b,side="right") for a,b in zip(cdf,tickets)])
+
+    # Each trajectory's partial-lottery padding controls its PCG64 draw count.
+    theta=s.Theta.exact()
+    cap=credit_limits(theta,S1)
+    counts=np.array([[[388,80],[421,60],[419,68]],[[406,67],[390,72],[430,46]]])
+    apps=np.array([[[18,6],[9,8],[2,4]],[[31,10],[33,9],[28,7]]])
+    streams=[stream(k.EXACT,idx=i) for i in range(2)]
+    expected=np.zeros_like(apps)
+    for i,g in enumerate(streams):
+        a,b=apps[i].T
+        j=np.arange((a+b).max())
+        labels=(j<a[:,None]).astype(np.int8)-((j>=a[:,None]) & (j<(a+b)[:,None]))
+        for h,order in enumerate(g.permuted(labels,axis=1)):
+            ns,nr=counts[i,h]
+            for label in order:
+                if label==1 and nr<=cap[ns+2]:
+                    ns+=2
+                    expected[i,h,0]+=1
+                elif label==-1 and nr+2<=cap[ns]:
+                    nr+=2
+                    expected[i,h,1]+=1
+    replay=[stream(k.EXACT,idx=i) for i in range(2)]
+    np.testing.assert_array_equal(accept_counts(counts,apps,cap,replay),expected)
+    assert [g.bit_generator.state for g in streams]==[g.bit_generator.state for g in replay]
+
+    # Different zero-dose coefficients must not change CIS or contaminate other rows.
+    names=["CIS","AT_Ref"]
+    rows=[SimpleNamespace(y=(200,)*30,u=(1.,)*60),SimpleNamespace(y=(200,)*30,u=(0.,)*60)]
+    panel=Panel(rows,names,S1,DET,k.EXACT,"unit")
+    objective=s.TrainingLikelihood(panel,names)
+    for q in (.02,.13):
+        theta=s.Theta((0,6),.2,(q,.03,.05,.02))
+        assert objective(theta)==math.fsum(panel(theta))
+    assert objective.hits==1
