@@ -21,11 +21,12 @@ def _label(policy):
 
 
 def _domain():
-    forced = set(candidates(FORCED))
-    nested = candidates(NESTED)
+    forced, nested = candidates(FORCED), candidates(NESTED)
     labels = {_label(p): p for p in nested}
-    if not (forced < set(nested) and CIS in nested and CIS not in forced
-            and len(labels) == len(nested)):
+    expected = sum(lo < hi for hi in GRID["theta_hi"] for lo in GRID["theta_lo"])
+    if not (set(forced) < set(nested) and CIS in nested and CIS not in forced
+            and len(set(forced)) == len(forced) == expected
+            and len(labels) == len(nested) == 2 * expected + 1):
         raise ValueError("non-nested or duplicate policy grid")
     return labels
 
@@ -35,6 +36,9 @@ def select_grid(grid):
     by_name = {item["policy"]: item["val"] for item in grid}
     if set(by_name) != set(_domain()) or len(by_name) != len(grid):
         raise ValueError("incomplete or duplicate validation grid")
+    if any(not (0 <= r["R_T"] <= 1 and 0 <= r["E_T"] <= P["T"] * P["u_max"])
+           for r in by_name.values()):
+        raise ValueError("invalid validation risk or exposure")
 
     def order(label):
         return by_name[label]["R_T"], by_name[label]["E_T"], label
@@ -82,14 +86,33 @@ def tune(draw, scenario, init, kernel, rho, *, experiment="Q3_timing"):
                 paths=len(grid)*(BUDGET["M_train"] + BUDGET["M_val"]))
 
 
-def _bootstrap_risk(risk, question, scenario, init, kernel, rho, label):
-    """Resample entire independent paths once per stratum, not once per contrast."""
+def _bootstrap_metrics(batch, question, scenario, init, kernel, rho, label):
+    """Share whole-trajectory indices across endpoints and every use of this arm."""
     arm = arm_name(kernel, rho)
     rng = make_rng(experiment=f"{question}:{init}", scenario=scenario, kernel=arm,
                    policy=label, split="bootstrap", traj_idx=0)
-    n = len(risk)
-    indices = rng.integers(n, size=(CFG["inference"]["bootstrap_reps"], n))
-    return np.asarray(risk)[indices].mean(axis=1)
+    samples = [np.asarray(getattr(batch, key), float) for key in ENDPOINTS]
+    n, reps = len(samples[0]), CFG["inference"]["bootstrap_reps"]
+    out = np.empty((reps, len(samples)))
+    for start in range(0, reps, 64):
+        block = out[start:start + 64]
+        indices = rng.integers(n, size=(len(block), n))
+        for j, sample in enumerate(samples):
+            block[:, j] = sample[indices].mean(axis=1)
+    return out
+
+
+def _endpoint_bands(family):
+    """Descriptive simultaneous bands, separate by endpoint from the reversal family."""
+    for j, key in enumerate(ENDPOINTS):
+        columns = [(row, prefix + key, draws[:, j])
+                   for row, arms in family for prefix, draws in arms.items()]
+        points = [row[name] for row, name, _ in columns]
+        samples = np.column_stack([draws for _, _, draws in columns])
+        bands = simultaneous_bands(points, samples)
+        for (row, name, draws), (lo, hi) in zip(columns, bands):
+            row[name + "_lo"], row[name + "_hi"] = float(lo), float(hi)
+            row[name + "_degenerate"] = bool(np.ptp(draws) == 0)
 
 
 def _evaluate(draw, selection, kernel, rho):
@@ -99,8 +122,11 @@ def _evaluate(draw, selection, kernel, rho):
     role = CFG["kernels"][kernel]["role"]
     args = dict(experiment=question, scenario=scenario, init=init, kernel=kernel, rho=rho)
     chosen = selection["selected"]
+    if chosen != select_grid(selection["grid"]):
+        raise ValueError("frozen winners disagree with the validation grid")
     domain = _domain()
     n = BUDGET["M_test"]
+    val = {x["policy"]: x["val"]["R_T"] for x in selection["grid"]}
     frozen = {x["policy"]: x["u_const"] for x in selection["grid"]}
     needed = set(chosen.values()) | {"CIS"}
     # Q3 tests every candidate once. Q2 transfers only the winners and their controls.
@@ -111,26 +137,35 @@ def _evaluate(draw, selection, kernel, rho):
         batch = draw(**args, policy=policy, label=label, split="test", count=n)
         results[label] = _summary(batch, n, role == "diagnostic_only")
         if label in needed:
-            bootstrap[label] = _bootstrap_risk(batch.R_T, question, scenario, init, kernel, rho, label)
+            bootstrap[label] = _bootstrap_metrics(batch, question, scenario, init, kernel, rho, label)
         if label != "CIS":
             match = "constant:" + label
             control = draw(**args, policy=Constant(frozen[label]), label=match, split="test", count=n)
             results[match] = _summary(control, n, role == "diagnostic_only")
+            if label in needed:
+                bootstrap[match] = _bootstrap_metrics(control, question, scenario, init,
+                                                       kernel, rho, match)
     rows = []
     for family, label in chosen.items():
         at, cis = results[label], results["CIS"]
-        const = results["constant:" + label] if label != "CIS" else cis
+        constant = "constant:" + label if label != "CIS" else "CIS"
+        const = results[constant]
+        # Independent test noise can reverse a validation inequality. Never reselect.
+        monitor = family == NESTED and question == "Q3"
         row = dict(question=question, family=family, scenario=scenario, init=init,
                    kernel=kernel, rho=rho, role=role, policy=label, u_const=frozen[label],
                    delta_R=cis["R_T"]-at["R_T"], feasible=at["feasible"] and cis["feasible"],
-                   cis_selected=label == "CIS")
+                   cis_selected=label == "CIS",
+                   nested_validation_ok=(val[label] <= val["CIS"]) if monitor else None,
+                   nested_test_ok=(at["R_T"] <= cis["R_T"]) if monitor else None)
         for key in ENDPOINTS + ("absolute_flux", "copy_residual"):
             row[key] = at.get(key)
             row["CIS_" + key] = cis.get(key)
             row["const_" + key] = const.get(key)
         for key in ENDPOINTS:
             row["gap_" + key] = at[key] - const[key]
-        rows.append((row, bootstrap["CIS"]-bootstrap[label]))
+        rows.append((row, {"": bootstrap[label], "CIS_": bootstrap["CIS"],
+                           "const_": bootstrap[constant]}))
     return dict(**args, paths=n*len(results), metrics=results), rows
 
 
@@ -180,6 +215,7 @@ def run_comparisons(draw, scenario, init):
             group = (row["question"], role, row["family"] if row["question"] == "Q3" else "fixed")
             families.setdefault(group, []).append((row, draws))
     for family in families.values():
-        _judge(family)
+        _endpoint_bands(family)
+        _judge([(row, arms["CIS_"][:, 0] - arms[""][:, 0]) for row, arms in family])
     return dict(scenario=scenario, init=init, searches=searches, tests=tests, rows=rows,
                 paths=sum(x["paths"] for x in searches + tests))

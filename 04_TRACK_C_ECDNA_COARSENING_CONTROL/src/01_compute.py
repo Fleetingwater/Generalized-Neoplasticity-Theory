@@ -27,6 +27,12 @@ def formal(args, base, work):
         if any(p.name not in (W2, EXPERIMENT) or not p.is_dir() for p in base.iterdir()):
             raise ValueError("this id already identifies a different kind of run")
     if args.mode == W2:
+        from src.provenance import load_verified
+        from src.exploration import require_step_b
+        _, batch = load_verified(base/EXPERIMENT, EXPERIMENT, args.run_id)
+        require_step_b(batch["q1"])
+        if batch["step_b"] != "COMPLETE" or batch["K0_FORMAL_GATE"] != "PASS":
+            raise PermissionError("W2 requires a completed Step B")
         from src.shibata import FILENAME, SHA256, analyze
         book = external((args.shibata_dir or work/"pre_track_c_w2") / FILENAME)
         if sha(book) != SHA256:
@@ -50,7 +56,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--mode", required=True, choices=("smoke", "w2_shibata", "explore_q1_q2_q3"))
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--submode",choices=("preflight_calib","full"))
+    parser.add_argument("--submode",choices=("full",))
     parser.add_argument("--shibata-dir",type=Path)
     parser.add_argument("--workers",type=int,default=8)
     args = parser.parse_args()

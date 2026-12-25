@@ -43,6 +43,10 @@ def w2_tables(summary):
             "key_metrics.csv":table(rows)}, {FILENAME:SHA256}
 
 
+def _effective(a, b):
+    return np.allclose(a, b, rtol=1e-12, atol=1e-11)
+
+
 def _verify_batch(path, count):
     with np.load(path,allow_pickle=False) as z:
         n, u, c = z["n"], z["u"], z["total_copies"]
@@ -61,13 +65,14 @@ def _verify_batch(path, count):
                 not np.allclose(n.mean(1)/P["N_fail"],z["D_T"],rtol=0,atol=1e-12) or
                 not np.allclose(u.sum(1),z["E_T"],rtol=0,atol=1e-12)):
             raise ArithmeticError("ledger or endpoint mismatch")
-        if c.dtype.kind in "iu" and not np.array_equal(
-                np.diff(c),z["copies_duplicated"]-z["copies_removed"]+z["copy_residual"]):
+        delta = z["copies_duplicated"]-z["copies_removed"]+z["copy_residual"]
+        check = np.array_equal if c.dtype.kind in "iu" else _effective
+        if not check(np.diff(c),delta):
             raise ArithmeticError("copy mismatch")
     return float(error)
 
 
-def _verify_paths(folder, summary):
+def _verify_paths(folder, summary, seen):
     root = folder/"paths"
     total, peak = 0, 0.0
     keys = set()
@@ -77,7 +82,10 @@ def _verify_paths(folder, summary):
             key = tuple(sorted(item["address"].items()))
             if item["file"] != f"batch-{i:05d}.npz" or key in keys:
                 raise ValueError("invalid batch index")
+            if key in seen:
+                raise ValueError("address reused across experimental units")
             keys.add(key)
+            seen.add(key)
             count = item["count"]
             split = item["address"]["split"].removeprefix("iid_")
             if count != CFG["budget"]["M_"+split]:
@@ -107,8 +115,9 @@ def _q1_metrics(cell):
                 row[metric] = best[metric]
                 values = [c[metric] for c in candidates.values()]
                 row[metric+"_min"],row[metric+"_max"] = min(values),max(values)
-                if metric+"_ci" in best:
-                    intervals = [c[metric+"_ci"] for c in candidates.values()]
+                band = "abs_risk_ci" if metric=="abs_risk_diff" else metric+"_ci"
+                if band in best:
+                    intervals = [c[band] for c in candidates.values()]
                     row[metric+"_lower"] = min(b[0] for b in intervals)
                     row[metric+"_upper"] = max(b[1] for b in intervals)
             for end in ("Y","R"):
@@ -116,38 +125,109 @@ def _q1_metrics(cell):
         yield row
 
 
-def experiment_tables(folder, summary):
-    if summary["submode"]!="full":
-        raise ValueError("preflight is L2 only")
-    _verify_paths(folder,summary)
+def _verify_experiment(folder, summary):
+    from .exploration import FIXED, check_starts, design, formal_gate
     cells, groups = summary["q1"], summary["comparisons"]
-    arms = [(k,r) for k,v in CFG["kernels"].items() if v["role"]!="diagnostic_only"
-            for r in v.get("rho_K2",[None])] + [("true_two_type",None)]
-    design = {(i,s) for i in CFG["initial"] for s in CFG["scenarios"]}
-    if (len(cells)!=len(arms)*len(design) or len(groups)!=len(design)
-            or {(g["init"],g["scenario"]) for g in groups}!=design
-            or {(c["init"],c["scenario"],c["kernel"],c["rho"]) for c in cells}
-            != {(i,s,k,r) for i,s in design for k,r in arms}):
-        raise ValueError("incomplete experimental design")
-    audit = []
+    gate, reasons = formal_gate(cells)
+    passed = gate == "PASS"
+    expected = design("A") + (design("B") if passed else [])
+    if (gate != summary["K0_FORMAL_GATE"] or reasons != summary["gate_reasons"]
+            or summary["step_b"] != ("COMPLETE" if passed else "BLOCKED")
+            or [(c["scenario"], c["kernel"], c["rho"]) for c in cells] != expected
+            or [c["scenario"] for c in groups] != (list(CFG["scenarios"]) if passed else [])):
+        raise ValueError("gate or registered design mismatch")
+    seen = set()
+    for prefix, units in (("cell", cells), ("policy", groups)):
+        for number, c in enumerate(units, 1):
+            if c["init"] != FIXED or c["folder"] != f"{prefix}-{number:02}":
+                raise ValueError("wrong initial law or unit folder")
+            root = folder/c["folder"]
+            if prefix == "cell":
+                check_starts(c["fit"])
+                if c != json.loads((root/"cell.json").read_bytes()):
+                    raise ValueError("cell summary mismatch")
+                n = len(c["fit"]["near"])
+                if c["family_size"] != 3*n or c["batches"] != 6+3*(3+n):
+                    raise ValueError("incomplete Q1 sample")
+            else:
+                detail = json.loads((root/"comparisons.json").read_bytes())
+                if c["rows"] != detail["rows"] or c["paths"] != detail["paths"]:
+                    raise ValueError("policy summary mismatch")
+            _verify_paths(root, c, seen)
+    units = cells+groups
+    if (len(seen) != summary["batches"] or summary["paths"] != sum(c["paths"] for c in units)
+            or summary["max_residual"] != max(c["max_residual"] for c in units)):
+        raise ValueError("incorrect aggregate inventory")
+
+
+def _candidate_rows(c):
+    for name, report in c["policies"].items():
+        for key, row in report["candidates"].items():
+            yield dict(scenario=c["scenario"], arm=c["arm"], policy=name, candidate_id=key,
+                       R_T_true=report["R_T_true"], R_T_surr=row["R_T_surr"],
+                       L_Y=row["L_Y"], Y_low=row["L_Y_ci"][0], Y_high=row["L_Y_ci"][1],
+                       signed_risk_diff=row["signed_risk_diff"], absolute=row["abs_risk_diff"],
+                       R_low=row["abs_risk_ci"][0], R_high=row["abs_risk_ci"][1],
+                       adjacent_cdf_sup=row["adjacent_cdf_sup"],
+                       Y_degenerate=row["Y_degenerate"], R_degenerate=row["R_degenerate"],
+                       Y_status=row["Y_status"], R_status=row["R_status"])
+
+
+def experiment_tables(folder, summary):
+    if summary["submode"] != "full":
+        raise ValueError("preflight is L2 only")
+    _verify_experiment(folder,summary)
+    cells, groups = summary["q1"], summary["comparisons"]
+    audit, candidates, starts = [], [], []
+    gate = summary["K0_FORMAL_GATE"]
+    md = ["# Track C · WC11 条件探索", "", f"**K0_FORMAL_GATE = {gate}** · Step B {summary['step_b']}",
+          "", "原风险带筛查 FAIL。一次性探索例外 APPROVED。固定初态，结论限于已选择的工作点。",
+          f"已复核 {summary['paths']:,} 条轨迹、{summary['batches']} 个批次，最大资源残差 {summary['max_residual']:.12g} RU。",
+          "每政策训练 200 条、独立验证 400 条。每个留出政策独立测试 2000 条，每个入集起点预测 2000 条。",
+          "每格两端点分别按实际入集数 × 3 做一万次整轨迹重抽。区间条件于训练和验证，未计入重新拟合与选点。",
+          "K0 两项同时上界限为 0.030 和 0.080。活跃真二态为独立诊断，不参与准入。",
+          "", "|情景|源臂|收敛|触边|入集|每端点比较数|最差观测上界|最差风险上界|",
+          "|---|---|---:|---:|---:|---:|---:|---:|"]
     for c in cells:
         fit = c["fit"]
         good = sum(fit["converged"].values())
-        total = len(fit["all_starts"])
-        if total != 3*CFG["fit"]["n_starts"]:
-            raise ValueError("missing start")
-        audit.append(dict(init=c["init"],scenario=c["scenario"],arm=c["arm"],
-                          starts=total,converged=good,failed_or_unconverged=total-good,
-                          numeric_failures=sum(bool(r["failure"]) for r in fit["all_starts"]),
-                          near=len(fit["near"]),reliable=fit["reliable"]))
-    md = ("# Track C exploratory comparisons\n\n"
-          f"Rechecked {summary['paths']} paths. Maximum resource residual {summary['max_residual']} RU.\n\n"
-          "Q1 point estimates use the validation winner. Minima, maxima and outer limits cover every "
-          "near solution. Endpoint decisions use conditional simultaneous bands across policies and "
-          "solutions. A degenerate resample cannot certify a pass. See audit_units for fit counts.\n\n"
-          "Q2 transports fixed choices. Q3 retrains independently. Positive delta_R favors the selected "
-          "policy over CIS. Gaps compare it with the training-mean constant on independent test paths. "
-          "The uncoupled diagnostic and ablations do not enter primary reversal decisions.\n")
-    return {"SUMMARY.md":md, "audit_units.csv":table(audit),
-            "key_metrics.csv":table([row for c in cells for row in _q1_metrics(c)]),
-            "policy_metrics.csv":table([row for group in groups for row in group["rows"]])}, {}
+        boundary = sum(bool(r["boundary"]) for r in fit["all_starts"])
+        audit.append(dict(init=c["init"], scenario=c["scenario"], arm=c["arm"],
+                          starts=len(fit["all_starts"]), converged=good, boundary=boundary,
+                          failed_or_unconverged=36-good, exhausted=sum(r["exhausted"] for r in fit["all_starts"]),
+                          numeric_failures=sum(bool(r["failure"]) and not r["exhausted"] for r in fit["all_starts"]),
+                          near=len(fit["near"]), near_ids=" ".join(fit["near"]), reliable=fit["reliable"],
+                          family_size=c["family_size"], paths=c["paths"], seconds=c["seconds"],
+                          truth_validation_nll=fit.get("truth_validation_nll")))
+        for r in fit["all_starts"]:
+            starts.append(dict(scenario=c["scenario"], arm=c["arm"], candidate_id=r["id"],
+                               boundary_fields=" ".join(r["boundary_fields"]),
+                               **{k:r[k] for k in ("converged","failure","exhausted","train_nll",
+                                                   "validation_nll","paired_delta_nll","paired_SE","near",
+                                                   "evaluations","backend")}))
+        rows = list(_candidate_rows(c))
+        candidates.extend(rows)
+        y, r = [f"{max(x[k] for x in rows):.6f}" if rows else "NA" for k in ("Y_high","R_high")]
+        md.append(f"|{c['scenario'][:2]}|{c['arm']}|{good}/36|{boundary}|{len(fit['near'])}|"
+                  f"{c['family_size']}|{y}|{r}|")
+    if groups:
+        md.extend(["", "## 固定迁移与独立调优", "",
+                   "Q2 冻结迁移，Q3 逐核独立调优。Δ 为 CIS 减所选政策的风险。另列训练冻结的等暴露对照。",
+                   "按同一情景、问题、比较族及端点给出条件同时区间。测试集的嵌套反向不触发重选。",
+                   "非守恒诊断和消融臂单列，不能替代主反转判据。详见 [政策表](policy_metrics.csv)。"])
+    else:
+        md.extend(["", "## 停机依据", "", *["- "+r for r in summary["gate_reasons"]],
+                   "", "止于算法校准。未运行后续核、Q2/Q3 或正式 W2。当前结果不足以判定整个二态模型类的表达能力。"])
+    md.extend(["", "[起点与入集](audit_units.csv) · [逐起点拟合](starts.csv) · [留出政策](key_metrics.csv)",
+               "", "留出表点估计为验证第一名，范围覆盖完整近等优集。逐候选区间与退化标志按起点保留。",
+               "拟合目标为因果矩/EKF 近似预测 NLL。触边、未收敛、精度不足与不可辨分别记录。"])
+    out = {"SUMMARY.md":"\n".join(md)+"\n", "audit_units.csv":table(audit),
+           "key_metrics.csv":table([r for c in cells for r in _q1_metrics(c)]),
+           "starts.csv":table(starts)}
+    if candidates:
+        for i in range(0, len(candidates), 400):
+            name = "candidates.csv" if len(candidates)<=400 else f"candidates_{1+i//400}.csv"
+            out[name] = table(candidates[i:i+400])
+    if groups:
+        out["policy_metrics.csv"] = table([row for group in groups for row in group["rows"]])
+    return out, {}

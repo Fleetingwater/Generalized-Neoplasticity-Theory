@@ -13,10 +13,10 @@ EXPERIMENT = "explore_q1_q2_q3"
 
 
 def fingerprint():
-    hashes = {p.name:sha(plain(p)) for p in sorted((TRACK/"src").glob("*.py"))}
+    hashes = {p.name:sha(plain(p)) for p in sorted((TRACK/"src").glob("*")) if p.suffix in (".py", ".c")}
     config, spec = sha(plain(SPEC)), sha(plain(TRACK/"SPEC.md"))
-    if (config != "93ac4c8c583236a481a05d8d49399636fe818b1a0689a6c4f4a90203858379fc"
-            or spec != "a7a5762ad446c7ffcd82eb0d06b0cb5adf859cf150239ffb2b287881af0caf34"):
+    if (config != "c6b39d21d281659cc9c1968881d3e11d40bf2646c13aeaca217c0b927903d26a"
+            or spec != "f7ab41d1c691071ecd5f59589041434658f9d4fc06562afb8b0b0a5d999458b7"):
         raise ValueError("unrecognized frozen specification")
     dirty = bool(git("status", "--porcelain", "--untracked-files=all"))
     if dirty:

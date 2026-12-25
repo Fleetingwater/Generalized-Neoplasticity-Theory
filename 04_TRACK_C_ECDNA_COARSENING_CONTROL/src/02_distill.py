@@ -94,7 +94,23 @@ def formal(folder,result,args):
     meta, summary = load_verified(folder,args.mode,args.source_run_id)
     out, inputs = (w2_tables(summary) if args.mode==W2 else experiment_tables(folder,summary))
     inputs.update({"run.json":sha(folder/"run.json"),"summary.json":meta["files"]["summary.json"]})
-    manifest = dict(schema_version="1.0",reproduction_mode=args.mode,submode=meta["submode"],
+    extra = dict(elapsed_seconds=meta["elapsed_seconds"])
+    if args.mode != W2:
+        from src.config import CFG
+        extra.update(K0_FORMAL_GATE=summary["K0_FORMAL_GATE"], step_b=summary["step_b"],
+                     max_residual=summary["max_residual"], rng_namespace=CFG["rng"]["active"],
+                     bootstrap_reps=CFG["inference"]["bootstrap_reps"])
+        if summary["K0_FORMAL_GATE"] == "PASS":
+            companion = external(folder.parent/W2)
+            wm, ws = load_verified(companion, W2, args.source_run_id)
+            if wm["source_commit"] != meta["source_commit"]:
+                raise ValueError("W2 and Q1 sources differ")
+            wout, win = w2_tables(ws)
+            out["w2_shibata_summary.csv"] = wout["key_metrics.csv"]
+            out["SUMMARY.md"] += "\n" + wout["SUMMARY.md"].replace("# W2", "## W2", 1)
+            inputs.update(win, w2_run=sha(companion/"run.json"), w2_summary=wm["files"]["summary.json"])
+            extra.update(w2_sample_flow=wm["sample_flow"],w2_seconds=wm["elapsed_seconds"])
+    manifest = dict(**extra,schema_version="1.0",reproduction_mode=args.mode,submode=meta["submode"],
                     status="EXPLORATORY_ONLY",source_run_id=args.source_run_id,result_id=result.name,
                     source_commit=meta["source_commit"],source_dirty=False,
                     source_sha256=meta["source_sha256"],python=meta["python"],numpy=meta["numpy"],

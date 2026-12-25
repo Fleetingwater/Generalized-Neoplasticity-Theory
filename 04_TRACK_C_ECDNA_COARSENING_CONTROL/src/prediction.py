@@ -1,5 +1,6 @@
 """Frozen Q1 held-out comparisons. No model selection or refitting on these data."""
 from collections.abc import Mapping
+import ctypes as ct
 
 import numpy as np
 
@@ -57,22 +58,65 @@ def _resample(sample, rng, size):
     return rows, r[idx].sum(axis=1)
 
 
-def _bootstrap(truth, predictions, *, scenario, init, source_arm, policy):
+def _histogram_bootstrap(samples, draws):
+    """Integer ECDF form of the sorted-sample distance, with identical PCG64 calls."""
+    from .ekf import native_library
+    (truth, _), _ = samples[0]
+    rows, times = truth.shape
+    bins = 1 + max(int(y.max()) for (y, _), _ in samples)
+    # Workspace limits only. Wide support or a missing compiler uses NumPy,
+    # with no clipping, coarsening, or change to any resampling stream.
+    if rows > 65535 or times > 64 or bins > 4096:
+        return False
+    lib = native_library()
+    if lib is None:
+        return False
+    cdf = lib.bootstrap_cdf
+    cdf.argtypes = [ct.c_int] * 4 + [ct.c_void_p] * 4
+    cdf.restype = ct.c_int
+    panels = [(np.require(y.T, dtype=np.int32, requirements=["C", "A"]), r, rng)
+              for (y, r), rng in samples]
+    reps = draws.shape[1]
+    test = np.empty((128, times, bins), dtype=np.int32)
+    for start in range(0, reps, 128):
+        stop = min(start + 128, reps)
+        size = stop - start
+        for j, (panel, risk, rng) in enumerate(panels):
+            # Keep the default int64 draws in precisely the NumPy reference order.
+            idx = rng.integers(rows, size=(size, rows))
+            out = np.empty(size, dtype=np.int64)
+            if cdf(rows, times, size, bins, panel.ctypes.data, idx.ctypes.data,
+                   test.ctypes.data, out.ctypes.data if j else None):
+                raise ValueError("invalid integer bootstrap input")
+            count = risk[idx].sum(axis=1)
+            if j == 0:
+                baseline = count
+            else:
+                draws[0, start:stop, j-1] = out
+                draws[1, start:stop, j-1] = count - baseline
+    return True
+
+
+def _bootstrap(truth, predictions, *, scenario, init, source_arm, policy, reference=False):
     """Keep contrasts in count units until interval construction to avoid threshold drift."""
     def stream(split):
         return make_rng(experiment="Q1_bootstrap:"+init, scenario=scenario, kernel=source_arm,
                         policy=policy, split=split, traj_idx=0)
 
-    test, reference = _sample(truth), stream("bootstrap:test")
+    test, test_rng = _sample(truth), stream("bootstrap:test")
     pred = [(_sample(batch), stream("bootstrap:pred:"+key)) for key, batch in predictions.items()]
     reps = CFG["inference"]["bootstrap_reps"]
     draws = np.empty((2, reps, len(pred)), dtype=float)
+    if test[0].ndim != 2 or not test[0].size or any(y.shape != test[0].shape for (y, _), _ in pred):
+        raise ValueError("bootstrap requires equal nonempty observation panels")
+    if not reference and _histogram_bootstrap([(test, test_rng), *pred], draws):
+        return draws
     block = 128  # memory chunk only, does not change the resampling budget
     for start in range(0, reps, block):
         chunk = slice(start, min(start+block, reps))
         size = chunk.stop - start
         # All candidates use exactly this test resample within the given replicate.
-        y0, r0 = _resample(test, reference, size)
+        y0, r0 = _resample(test, test_rng, size)
         for i, (sample, rng) in enumerate(pred):
             y, r = _resample(sample, rng, size)
             draws[0, chunk, i] = np.abs(y - y0).sum(axis=(1, 2))
@@ -110,6 +154,8 @@ def score_holdouts(cells, *, scenario, init, source_arm, calibrated, converged, 
             raise ValueError("independent iid reference samples must not reuse each other or test")
         baseline = marginal_w1(a, b)
         eps = max(CFG["Q1"]["eps_Y_floor"], CFG["Q1"]["iid_multiplier"] * baseline)
+        if source_arm == CFG["stage1"]["gate"]:
+            eps = CFG["Q1"]["eps_Y_floor"]
         _, true_r = _sample(test)
         report = dict(L_Y_iid_baseline=baseline, eps_Y=eps, eps_R=CFG["Q1"]["eps_R"],
                       R_T_true=float(true_r.mean()), candidates={})

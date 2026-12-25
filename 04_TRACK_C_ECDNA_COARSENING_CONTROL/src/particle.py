@@ -18,8 +18,11 @@ def _emission(y, bound):
     return np.array([observation_logpmf(y, n, P) for n in range(bound+1)])
 
 
+REP = int(P["c_rep"] / P["c0"])
+
+
 def credit_limits(theta, scenario):
-    """A division costs twice the mother's maintenance in both registered scenarios.
+    """A division costs REP times the mother's maintenance in both registered scenarios.
 
     After i S-equivalents, cap[i] is the largest affordable R-equivalent count.
     Use the exact integer price schedule even for nonintegral effective loads.
@@ -27,18 +30,18 @@ def credit_limits(theta, scenario):
     c = CFG["scenarios"][scenario]
     _, (b, _, _, _, _, s, r, ds, dr) = _prices(
         P["B"], P["c0"], c["c_k"], P["c_rep"], c["c_dup"], theta.loads)
-    if not (ds == 2*s and dr == 2*r and 0 < s <= r < 2*s):
+    if not (ds == REP*s and dr == REP*r and 0 < s <= r < 2*s):
         raise ValueError("count lottery outside its proved price regime")
     bound = max(P["N0"], int(P["B"] / P["c0"]))
-    return np.fromiter(((b-i*s)//r for i in range(3*bound+1)), np.int64)
+    return np.fromiter(((b-i*s)//r for i in range((REP+1)*bound+1)), np.int64)
 
 
 def accept_counts(counts, applications, cap, streams):
     """Uniform permutation without replacement. Return S and R winner counts."""
     s, r = counts[..., 0], counts[..., 1]
     a, b = applications[..., 0], applications[..., 1]
-    full = r + 2*b <= cap[s + 2*a]
-    none = (r > cap[s+2]) | ((a == 0) & (r+2 > cap[s]))
+    full = r + REP*b <= cap[s + REP*a]
+    none = (r > cap[s+REP]) | ((a == 0) & (r+REP > cap[s]))
     out = np.where(full[..., None], applications, 0)
     partial = ~full & ~none
     if not partial.any():
@@ -56,17 +59,17 @@ def accept_counts(counts, applications, cap, streams):
         block = order[start:end, :width]
         block[:] = streams[i].permuted(block, axis=1)
 
-    # At most 500 applicants under the registered budget. The cumulative
+    # At most 580 applicants under the registered budget. The cumulative
     # counts include the first rejected application, which we subtract below.
     left = np.cumsum(order == 1, axis=1, dtype=np.int32)
     right = np.cumsum(order == -1, axis=1, dtype=np.int32)
     ss, rr = s[row, col], r[row, col]
-    rejected = rr[:, None] + 2*right > cap[ss[:, None] + 2*left]
+    rejected = rr[:, None] + REP*right > cap[ss[:, None] + REP*left]
     ix = np.arange(row.size), rejected.argmax(axis=1)
     ns = left[ix] - (order[ix] == 1)
     nr = right[ix] - (order[ix] == -1)
     # A rejected R costs less than two S, so at most one further S can win.
-    ns += (ns < na) & (rr + 2*nr <= cap[ss + 2*ns + 2])
+    ns += (ns < na) & (rr + REP*nr <= cap[ss + REP*ns + REP])
     out[row, col, 0], out[row, col, 1] = ns, nr
     return out
 

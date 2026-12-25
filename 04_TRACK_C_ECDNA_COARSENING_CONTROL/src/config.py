@@ -30,9 +30,9 @@ def validate():
 validate()
 
 
-def make_rng(*, experiment, scenario, kernel, policy, split, traj_idx, pool="explore_pool"):
+def make_rng(*, experiment, scenario, kernel, policy, split, traj_idx, pool="explore_stage1_v2"):
     """Canonical seven-field UTF-8 address. Only the exploration base is read."""
-    if pool != "explore_pool":
+    if pool != "explore_stage1_v2" or pool != CFG["rng"]["active"]:
         raise PermissionError("pool unavailable in exploration")
     fields = (experiment, scenario, kernel, policy, split)
     if any(not isinstance(x, str) or not x or "|" in x for x in fields):

@@ -1,14 +1,14 @@
 """One approved calibration pair or the entire registered exploration, never a partial grid."""
 import json
-from statistics import mean
+from concurrent.futures import ThreadPoolExecutor
 from time import perf_counter
 from types import SimpleNamespace
 
 from .config import CFG
 from .fitting import fit_registered
-from .kernels import EXACT, MENDELIAN
+from .kernels import EXACT, UNCOUPLED
 from .policies import policy_by_name
-from .policy_trials import run_comparisons, tune
+from .policy_trials import run_comparisons
 from .prediction import score_holdouts
 from .surrogate import Theta
 from .trials import Recorder, arm_name
@@ -42,7 +42,7 @@ def q1(draw, folder, scenario, init, kernel, rho, workers, calibrated=True):
     start = perf_counter()
     arm = arm_name(kernel,rho)
     budget = CFG["budget"]
-    truth = Theta.true_two_type(init) if kernel=="true_two_type" else None
+    truth = Theta.active_diag(init) if kernel == ACTIVE["name"] else None
     params = dict(init=init, scenario=scenario, kernel=kernel, rho=rho)
 
     def generate(name, split, count, theta=truth, experiment="Q1_data"):
@@ -71,86 +71,154 @@ def q1(draw, folder, scenario, init, kernel, rho, workers, calibrated=True):
     before_bootstrap = perf_counter()
     policies = score_holdouts(cells, scenario=scenario, init=init, source_arm=arm, calibrated=calibrated,
                                converged=fit["reliable"], supported=supported)
+    for name, report in policies.items():
+        report["decision"] = decision(report["Y_status"], report["R_status"])
+        if kernel == UNCOUPLED:
+            batch = cells[name]["test"]
+            report["absolute_flux"] = float(batch.absolute_flux.mean())
+            report["copy_residual"] = float(batch.copy_residual.mean())
     return dict(**params,arm=arm,fit=fit,supported=supported,policies=policies,
+                family_size=len(near)*len(policies),
                 seconds=perf_counter()-start,boot_seconds=perf_counter()-before_bootstrap)
 
 
-def planning(preflight, search_seconds, recorder):
-    # Serial across source arms, same number of parallel starts as the measured fit.
-    # A measured Q3 grid includes training and validation, never a policy verdict.
-    conditions=len(CFG["initial"])*len(CFG["scenarios"])
-    arms = sum(len(v.get("rho_K2",[None])) for v in CFG["kernels"].values()
-               if v["role"] not in ("positive_calibration","diagnostic_only"))
-    cells = conditions*(arms+2)
-    budget=CFG["budget"]
-    grids=conditions*(1+arms)
-    per_path=search_seconds/((budget["M_train"]+budget["M_val"])*preflight["timing_grid_size"])
-    # Q3 tests all unique candidates and non-CIS training-mean constants.
-    # Q2 reuses its reference selections, with CIS plus up to two policy/constant pairs.
-    tested_q3=arms*(2*preflight["timing_grid_size"]-1)
-    n_test=budget["M_test"]
-    q23=[conditions*(tested_q3+(arms+1)*n)*n_test for n in (3,5)]
-    q1_times=[row["seconds"] for row in preflight["q1"]]
-    nominal_q1=mean(q1_times)*cells
-    return dict(full_q1_cells=cells, full_q23_searches=grids,
-                grid_seconds=search_seconds,first_trajectory_seconds=recorder.first_path_seconds,
-                mean_simulation_seconds=recorder.simulation_seconds/recorder.paths,
-                grid_seconds_per_path_including_io=per_path,
-                q1_minutes=nominal_q1/60,q23_search_minutes=grids*search_seconds/60,
-                q23_test_path_range=q23,q23_test_minutes=[v*per_path/60 for v in q23],
-                nominal_total_minutes=(nominal_q1+grids*search_seconds+mean(q23)*per_path)/60,
-                scenario_extrapolation_minutes=[
-                    (t*cells+grids*search_seconds+v*per_path)/60
-                    for t,v in zip((min(q1_times),max(q1_times)),q23)],
-                assumptions="Observed conditional times, not bounds. Serial cells and grids; same fit "
-                            "workers. Assumes comparable convergence and near-set sizes. Q2/Q3 contrast "
-                            "bootstrap, final hashing, distillation and sleep not included.")
+ACTIVE = CFG["Q1"]["active_diag"]
+FIXED = CFG["stage1"]["initial_law"]
+STOP = "FAIL_OR_UNIDENTIFIED"
+
+
+def decision(y, r):
+    for flag in ("CALIBRATION_OR_FIT_FAILED", "UNSUPPORTED", "UNIDENTIFIED"):
+        if flag in (y, r):
+            return flag
+    if y == r == "MISMATCH":
+        return "BOTH_MISMATCH"
+    if y == "MISMATCH":
+        return "OBSERVATION_MISMATCH"
+    if r == "MISMATCH":
+        return "RISK_MISMATCH"
+    return "PASS" if y == r == "PASS" else "IMPRECISE"
+
+
+def check_starts(fit):
+    cfg = CFG["fit"]
+    ids = {f"p{d}-s{i}" for d in cfg["families"] for i in range(cfg["n_starts"])}
+    rows, near = fit["all_starts"], fit["near"]
+    if len(rows) != len(ids) or {r["id"] for r in rows} != ids:
+        raise ValueError("incomplete registered start grid")
+    accepted = {r["id"] for r in rows if r["converged"] and
+                r["paired_delta_nll"] <= max(cfg["near_nll"], cfg["near_se"]*r["paired_SE"])}
+    if (len(near) != len(accepted) or set(near) != accepted
+            or (near and fit["selected"] != near[0])):
+        raise ValueError("near set differs from the paired validation rule")
+    return bool(near and fit["reliable"] and
+                all(r["converged"] and not r["failure"] for r in rows))
+
+
+def formal_gate(cells):
+    """Only the two exact cells vote. Recompute the conjunction from each interval."""
+    exact = [c for c in cells if c["kernel"] == EXACT]
+    if len(exact) != 2 or {c["scenario"] for c in exact} != set(CFG["scenarios"]):
+        return STOP, ["missing or duplicate exact scenario"]
+    reasons = []
+    for c in exact:
+        label = c["scenario"]
+        near = c["fit"]["near"]
+        if not check_starts(c["fit"]):
+            reasons.append(label + " incomplete convergence or empty near set")
+        if not c["supported"] or c["init"] != FIXED or c["rho"] is not None:
+            reasons.append(label + " unsupported design")
+        if (set(c["policies"]) != set(CFG["Q1"]["P_test"]) or
+                c["family_size"] != len(near)*len(CFG["Q1"]["P_test"])):
+            reasons.append(label + " incomplete holdout family")
+        for name, report in c["policies"].items():
+            candidates = report["candidates"]
+            if set(candidates) != set(near):
+                reasons.append(f"{label} {name} missing candidate")
+            for endpoint, interval, eps in (("Y", "L_Y_ci", CFG["Q1"]["eps_Y_floor"]),
+                                             ("R", "abs_risk_ci", CFG["Q1"]["eps_R"])):
+                status = report[endpoint + "_status"]
+                failed = [key for key, row in candidates.items()
+                          if row[endpoint + "_degenerate"] or not 0 <= row[interval][0] <= row[interval][1] <= eps]
+                if failed or status != "PASS":
+                    reasons.append(f"{label} {name} {endpoint} {status} " + ",".join(failed))
+    return (STOP if reasons else "PASS"), reasons
+
+
+def require_step_b(cells):
+    verdict, _ = formal_gate(cells)
+    if verdict != "PASS":
+        raise PermissionError("Step B blocked by K0 formal gate")
+
+
+def design(step):
+    if step == "A":
+        return [(s, EXACT, None) for s in CFG["scenarios"]] + [(ACTIVE["scenario"], ACTIVE["name"], None)]
+    if step != "B":
+        raise ValueError("unknown stage")
+    return [(s, k, rho) for s in CFG["scenarios"] for k, spec in CFG["kernels"].items()
+            if k != EXACT for rho in spec.get("rho_K2", [None])]
+
+
+def _counts(draw, folder):
+    return dict(folder=folder.name, paths=draw.paths, max_residual=draw.max_residual,
+                batches=len(draw.addresses))
+
+
+def _cell(root, number, condition, workers, gate_cells=None):
+    scenario, kernel, rho = condition
+    if condition not in design("A"):
+        require_step_b(gate_cells or [])
+    folder = root / f"cell-{number:02}"
+    folder.mkdir()
+    with Recorder(folder, workers, gate_cells=gate_cells) as draw:
+        item = q1(draw, folder, scenario, FIXED, kernel, rho, workers)
+        item.update(_counts(draw, folder))
+    _save(folder/"cell.json", item)
+    print("Completed", scenario, item["arm"], "converged", item["fit"]["converged"],
+          "near", item["fit"]["near"], flush=True)
+    return item
+
+
+def _step_b(folder, result, workers):
+    gate_cells = result["q1"][:3]
+    require_step_b(gate_cells)
+    for condition in design("B"):
+        result["q1"].append(_cell(folder, len(result["q1"])+1, condition, workers, gate_cells))
+    for i, scenario in enumerate(CFG["scenarios"], 1):
+        path = folder / f"policy-{i:02}"
+        path.mkdir()
+        with Recorder(path, workers, gate_cells=gate_cells) as draw:
+            rows = run_comparisons(draw, scenario, FIXED)
+            if rows["paths"] != draw.paths:
+                raise ValueError("policy path inventory mismatch")
+            _save(path/"comparisons.json", rows)
+            result["comparisons"].append(dict(scenario=scenario, init=FIXED, rows=rows["rows"],
+                                              **_counts(draw, path)))
+    result["step_b"] = "COMPLETE"
 
 
 def run_experiment(folder, submode, workers):
-    if submode not in ("preflight_calib","full"):
-        raise ValueError("explicit preflight_calib or full required")
-    preliminary = submode == "preflight_calib"
-    draw = Recorder(folder)
-    result = dict(submode=submode,workers=workers,q1=[],comparisons=[])
-    if preliminary:
-        scenario=next(iter(CFG["scenarios"]))
-        start=perf_counter()
-        search=tune(draw,scenario,"init_fixed_det",MENDELIAN,None)
-        elapsed=perf_counter()-start
-        _save(folder/"timing_only.json",search)
-        result.update(timing_grid_size=len(search["grid"]),timing_grid_seconds=elapsed,
-                      timing_grid_paths=draw.paths)
-        print("Timing only:",len(search["grid"]),"candidate grid",draw.paths,
-              "paths in",elapsed,"s",flush=True)
-
-    def evaluate(scenario, init, kernel, rho=None, calibrated=True):
-        item=q1(draw,folder,scenario,init,kernel,rho,workers,calibrated)
-        result["q1"].append(item)
-        _save(folder/f"q1-{len(result['q1']):03}.json",item)
-        print("Completed Q1",init,scenario,item["arm"],"fit s",item["fit"]["fit_seconds"],
-              "near",len(item["fit"]["near"]),flush=True)
-        return item
-
-    for init in (["init_fixed_det"] if preliminary else CFG["initial"]):
-        for scenario in CFG["scenarios"]:
-            exact=evaluate(scenario,init,EXACT)
-            if preliminary:
-                continue
-            truth=evaluate(scenario,init,"true_two_type")
-            ok = {p:{end:all(row["policies"][p][end+"_status"]=="PASS"
-                              for row in (exact,truth)) for end in ("Y","R")}
-                  for p in CFG["Q1"]["P_test"]}
-            for kernel, opts in CFG["kernels"].items():
-                if opts["role"] in ("positive_calibration","diagnostic_only"):
-                    continue
-                for rho in opts.get("rho_K2",[None]):
-                    evaluate(scenario,init,kernel,rho,ok)
-            comparisons = run_comparisons(draw, scenario,init)
-            _save(folder/f"policy-{len(result['comparisons']):02}.json", comparisons)
-            result["comparisons"].append(dict(scenario=scenario,init=init,
-                                              rows=comparisons["rows"],paths=comparisons["paths"]))
-    if preliminary:
-        result["planning"]=planning(result,elapsed,draw)
-    result.update(paths=draw.paths,max_residual=draw.max_residual,batches=len(draw.addresses))
+    if submode != "full":
+        raise ValueError("retired development stream, use the formal gate")
+    from .ekf import native_library
+    native_library()  # Initialize the verified external cache before starting threads.
+    tasks = design("A")
+    streams = min(workers, len(tasks))
+    with ThreadPoolExecutor(max_workers=streams) as executor:
+        jobs = [executor.submit(_cell, folder, i+1, task,
+                                workers//streams + int(i < workers % streams))
+                for i, task in enumerate(tasks)]
+        cells = [job.result() for job in jobs]
+    verdict, reasons = formal_gate(cells)
+    result = dict(submode=submode, workers=workers, q1=cells, comparisons=[],
+                  K0_FORMAL_GATE=verdict, gate_reasons=reasons, step_b="BLOCKED")
+    _save(folder/"gate.json", dict(K0_FORMAL_GATE=verdict, reasons=reasons))
+    print("K0_FORMAL_GATE", verdict, *reasons, sep="\n", flush=True)
+    if verdict == "PASS":
+        _step_b(folder, result, workers)
+    all_units = cells + result["comparisons"]
+    result.update(paths=sum(c["paths"] for c in all_units),
+                  batches=sum(c["batches"] for c in all_units),
+                  max_residual=max(c["max_residual"] for c in all_units))
     return result

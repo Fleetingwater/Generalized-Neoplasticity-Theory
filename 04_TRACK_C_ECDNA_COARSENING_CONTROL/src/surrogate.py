@@ -1,4 +1,4 @@
-"""Q1. Nested S/R alternatives and sequential likelihood with rounded observations."""
+"""Nested S/R alternatives. WC11 uses an approximate causal moment/EKF score."""
 from collections import Counter
 from dataclasses import dataclass
 import math
@@ -46,6 +46,12 @@ class Theta:
     def true_two_type(cls, init="init_fixed_det"):
         base = cls.exact(init)
         return cls(base.loads, base.r_fraction, tuple(CFG["Q1"]["true_two_type_q"]))
+
+    @classmethod
+    def active_diag(cls, init="init_fixed_det"):
+        base = cls.exact(init)
+        spec = CFG["Q1"]["active_diag"]
+        return cls(base.loads, base.r_fraction, tuple(spec["q"]), tuple(spec["eta"]))
 
     def switch(self, i, a, x):
         """x and the cross-type competition counts are fixed before deaths."""
@@ -150,7 +156,7 @@ class _OrderedTransition:
 
 
 class TrainingLikelihood:
-    """Prepared count filter for the production optimizer, scoped to one start.
+    """Legacy particle diagnostic, scoped to one start.
 
     On CIS the zero-dose coefficients have zero weight. Reuse only that exact
     subvector of the objective, preserving the original row order and fsum.
@@ -216,7 +222,7 @@ def causal_predictive_nll(theta, trajectories, *, scenario=DEFAULT_SCENARIO,
                           init="init_fixed_det", split="train", policy_names=None,
                           particles=None, process=None, return_terms=False,
                           source_arm="surrogate", reference=False):
-    """Sum NLLs or return terms. reference=True retains the full ledger oracle."""
+    """Legacy SMC diagnostic. reference=True retains the full ledger oracle."""
     count = FIT["particles"] if particles is None else particles
     if not isinstance(count, int) or count <= 0:
         raise ValueError("positive particle count required")
@@ -235,6 +241,18 @@ def causal_predictive_nll(theta, trajectories, *, scenario=DEFAULT_SCENARIO,
     return np.asarray(terms) if return_terms else math.fsum(map(math.fsum, terms))
 
 
+def causal_ekf_nll(theta, Y, U, scenario=DEFAULT_SCENARIO, *, terms=False,
+                   reference=False, audit=None):
+    """Score the fixed-count WC11 panel with the causal moment/EKF approximation.
+
+    With terms=True, return each trajectory's 30 pre-update innovation scores.
+    reference=True forces the NumPy recursion. The default attempts a verified
+    native implementation, then falls back to the same NumPy objective.
+    """
+    from .ekf import evaluate
+    return evaluate(theta, Y, U, scenario, terms=terms, reference=reference, audit=audit)
+
+
 @dataclass(frozen=True)
 class FitResult:
     theta: Theta
@@ -244,6 +262,17 @@ class FitResult:
     start: int
 
 
+def paired_validation(losses, best, labels):
+    """Difference and SE for sums of paired losses, stratified by policy."""
+    if len(losses) != len(best):
+        raise ValueError("candidates need the same validation paths")
+    d = np.asarray(losses) - np.asarray(best)
+    names = np.asarray(_names(d, labels))
+    strata = [d[names == s] for s in np.unique(names)]
+    se = math.sqrt(sum(len(a)*a.var(ddof=1) for a in strata if len(a) > 1))
+    return math.fsum(d), se
+
+
 def theta_near(results, *, val_policies=None):
     """Rank by total validation NLL, then simplicity. Empty means no reliable fit."""
     valid = [v for v in results if v.converged and math.isfinite(v.train_nll)
@@ -251,17 +280,11 @@ def theta_near(results, *, val_policies=None):
     if not valid:
         return ()
     valid.sort(key=lambda v: (math.fsum(v.validation_nll), v.theta.n_params, v.start))
-    best = np.asarray(valid[0].validation_nll)
-    names = np.asarray(_names(best, val_policies))
-    strata = [names == s for s in np.unique(names)]
+    best = valid[0].validation_nll
     selected = []
     for candidate in valid:
-        if len(candidate.validation_nll) != len(best):
-            raise ValueError("candidates need the same validation paths")
-        d = np.asarray(candidate.validation_nll) - best
-        # Paired SE for a *sum*, stratified by fixed training policies.
-        se = math.sqrt(sum(mask.sum()*d[mask].var(ddof=1) for mask in strata if mask.sum() > 1))
-        if math.fsum(d) <= max(FIT["near_nll"], FIT["near_se"]*se):
+        delta, se = paired_validation(candidate.validation_nll, best, val_policies)
+        if delta <= max(FIT["near_nll"], FIT["near_se"]*se):
             selected.append(candidate)
     return tuple(selected)
 
@@ -273,13 +296,17 @@ def _unpack(x):
     return Theta(loads, x[2], tuple(x[3:]))
 
 
-def _search(x, objective):
+def _search(x, objective, *, trace=None):
     """Bounded coordinate poll on the unit cube with a fixed evaluation ceiling."""
     scale = FIT["initial_step"]
     best = objective(_unpack(x))
-    for _ in range(FIT["max_iterations"]):
+    for iteration in range(1, FIT["max_iterations"]+1):
         value, point = best, x
-        for j in range(len(x)):
+        # After the original poll, refine only the two loads through 24/512.
+        width = len(x) if scale >= FIT["step_tolerance"] else 2
+        if trace is not None:
+            trace.update(iterations=iteration, last_load_step=scale*FIT["z_max"])
+        for j in range(width):
             for sign in (-1, 1):
                 trial = x.copy()
                 trial[j] = min(1, max(0, x[j] + sign*scale))
@@ -289,9 +316,9 @@ def _search(x, objective):
                 if score < value:
                     value, point = score, trial
         if point is x:
-            scale /= 2
-            if scale < FIT["step_tolerance"]:
+            if scale*FIT["z_max"] <= FIT["load_step_max"]:
                 return _unpack(x), best, math.isfinite(best)
+            scale /= 2
         x, best = point, value
     return _unpack(x), best, False
 
@@ -300,13 +327,16 @@ def fit_multistart(train, validation, *, scenario=DEFAULT_SCENARIO, init="init_f
                    train_policies=None, val_policies=None, source_arm="surrogate"):
     """Return every restart, including incomplete ones. No held-out test inputs."""
     train, validation = tuple(train), tuple(validation)
-    train_names = _names(train, train_policies)
-    val_names = _names(validation, val_policies)
+    if init != "init_fixed_det":
+        raise ValueError("Stage-1 EKF requires the fixed initial law")
+    _names(train, train_policies)
+    _names(validation, val_policies)
+    train_y, train_u = (np.asarray([getattr(t, k) for t in train]) for k in ("y", "u"))
+    val_y, val_u = (np.asarray([getattr(t, k) for t in validation]) for k in ("y", "u"))
     anchor = Theta.exact(init)
 
     def objective(theta):
-        return causal_predictive_nll(theta, train, scenario=scenario, init=init,
-                                     split="train", policy_names=train_names, source_arm=source_arm)
+        return causal_ekf_nll(theta, train_y, train_u, scenario)
 
     fits = []
     for dim in (5, 7, 13):
@@ -320,8 +350,6 @@ def fit_multistart(train, validation, *, scenario=DEFAULT_SCENARIO, init="init_f
                 x[:2] = np.asarray(anchor.loads) / FIT["z_max"]
                 x[2] = anchor.r_fraction
             theta, score, converged = _search(x, objective)
-            terms = causal_predictive_nll(theta, validation, scenario=scenario, init=init,
-                                          split="val", policy_names=val_names, return_terms=True,
-                                          source_arm=source_arm)
+            terms = causal_ekf_nll(theta, val_y, val_u, scenario, terms=True)
             fits.append(FitResult(theta, converged, tuple(terms.sum(axis=1)), score, i))
     return tuple(fits)

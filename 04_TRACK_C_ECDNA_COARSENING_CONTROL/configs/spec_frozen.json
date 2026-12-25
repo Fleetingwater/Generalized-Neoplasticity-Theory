@@ -1,19 +1,19 @@
 {
-  "status": "SPEC_FROZEN_EXPLORATION_READY",
+  "status": "SPEC_FROZEN_STAGE1_K0_GATE_REQUIRED",
   "process": {
-    "T": 60, "delta_obs": 2, "N0": 200, "N_fail": 400,
-    "B": 500.0, "c0": 1.0, "c_rep": 2.0, "d0": 0.03,
-    "lambda_starve": 0.50, "p0": 0.14,
-    "u_max": 1.0, "d_max": 0.22, "K50": 3.0, "hill_n": 2.0,
+    "T": 60, "delta_obs": 2, "N0": 280, "N_fail": 340,
+    "B": 580.0, "c0": 1.0, "c_rep": 12.0, "d0": 0.03,
+    "lambda_starve": 0.50, "p0": 0.125,
+    "u_max": 1.0, "d_max": 0.22, "K50": 2.0, "hill_n": 3.0,
     "sigma_floor": 2.0, "sigma_rel": 0.03, "ledger_atol": 1e-12
   },
   "initial": {
-    "init_fixed_det": {"N_S": 160, "N_R": 40, "k_S": 0, "k_R": 6},
-    "init_fixed_N_binom": {"p_R": 0.20, "k_S": 0, "k_R": 6}
+    "init_fixed_det": {"N_S": 271, "N_R": 9, "k_S": 0, "k_R": 6},
+    "init_fixed_N_binom": {"p_R": 0.03214285714285714, "k_S": 0, "k_R": 6}
   },
   "scenarios": {
     "S0_ZeroCopyCost": {"c_k": 0.0, "c_dup": 0.0, "gamma_burden": 0.0},
-    "S1_ModCopyBurden": {"c_k": 0.02, "c_dup": 0.04, "gamma_burden": 0.02}
+    "S1_ModCopyBurden": {"c_k": 0.01, "c_dup": 0.12, "gamma_burden": 0.01}
   },
   "kernels": {
     "K0_ExactTwoType": {"mu": 0.0, "role": "positive_calibration"},
@@ -31,14 +31,28 @@
     "cost_calibration": false
   },
   "policies": {
-    "CIS": {"kind": "continuous"},
-    "Intermittent_8on_6off": {"kind": "periodic", "on": 8, "off": 6},
-    "AT_Ref": {"kind": "threshold", "theta_hi": 220, "theta_lo": 120},
-    "AT_Tight": {"kind": "threshold", "theta_hi": 200, "theta_lo": 140},
-    "AT_Wide": {"kind": "threshold", "theta_hi": 260, "theta_lo": 100},
-    "AT_Low": {"kind": "threshold", "theta_hi": 180, "theta_lo": 100}
+    "CIS": {"kind": "continuous", "dose": 1.0},
+    "Intermittent_8on_6off": {"kind": "periodic", "on": 8, "off": 6, "phase": 0},
+    "AT_Ref": {"kind": "threshold", "theta_hi": 295, "theta_lo": 240},
+    "AT_Tight": {"kind": "threshold", "theta_hi": 290, "theta_lo": 250},
+    "AT_Wide": {"kind": "threshold", "theta_hi": 310, "theta_lo": 230},
+    "AT_Low": {"kind": "threshold", "theta_hi": 275, "theta_lo": 230}
+  },
+  "stage1": {
+    "approval": "2026-12-24", "workpoint": "WC11", "original_screen": "FAIL",
+    "exploratory_exception": "APPROVED", "initial_law": "init_fixed_det",
+    "gate": "K0_ExactTwoType", "all_starts_required": true,
+    "main_kernels": ["K0_ExactTwoType", "K0_Mendelian", "K1_Binomial",
+                     "K2_BetaBinomial", "K3_MomentMatched_ZeroFree", "K4_ExtremeJump"],
+    "independent_diagnostic": "K1_Uncoupled_Marginal", "tasks": ["Q1","Q2","Q3"],
+    "deferred_initial_law": "init_fixed_N_binom",
+    "threshold_law": "initial on; Y<=lo off; Y>=hi on; otherwise hold; forced pause overrides"
   },
   "Q1": {
+    "active_diag": {
+      "name": "TrueTwoType_ActiveDiag", "scenario": "S1_ModCopyBurden",
+      "q": [0.01, 0.05, 0.02, 0.04, 0.05, 0.01, 0.04, 0.02], "eta": [0.31, 0.23]
+    },
     "P_train": ["CIS", "Intermittent_8on_6off", "AT_Ref"],
     "P_test": ["AT_Tight", "AT_Wide", "AT_Low"],
     "true_two_type_q": [0.01, 0.05, 0.05, 0.01],
@@ -47,14 +61,17 @@
   },
   "Q2": {"transfer_from": "K0_Mendelian", "grid": "Q3", "fixed_after_training": true},
   "Q3": {
-    "theta_hi": [180, 220, 260, 300], "theta_lo": [80, 110, 140, 170],
+    "theta_hi": [260, 285, 310, 330], "theta_lo": [190, 215, 240, 265],
     "m": 2, "max_on": 8, "delta_R": 0.08,
     "forced_class": "Pi_AT_forced", "nested_class": "Pi_thresh",
     "exposure_constraint": "per_path", "cap_fraction_of_full": 1.0,
     "constant_comparator": "mean_train_exposure_over_T"
   },
-  "budget": {"M_train": 100, "M_val": 100, "M_test": 200, "M_pred": 200},
+  "budget": {"M_train": 200, "M_val": 400, "M_test": 2000, "M_pred": 2000},
   "fit": {
+    "objective": "~L_EKF", "families": [5,7,13], "load_step_max": 0.05,
+    "remainder_divisions": 0.5, "near_rule": "converged and paired_delta_nll <= max(2.0, 1.0 * paired_SE)",
+    "holdout_family": "all near IDs x 3 policies, separately by endpoint and cell",
     "n_starts": 12, "particles": 64, "max_iterations": 80,
     "initial_step": 0.25, "step_tolerance": 0.01, "z_max": 24.0, "eta_max": 4.0,
     "near_nll": 2.0, "near_se": 1.0
@@ -65,11 +82,13 @@
   },
   "rng": {
     "generator": "PCG64", "derivation": "SHA256(pool|experiment|scenario|kernel|policy|split|traj_idx)",
-    "explore_pool": {"seed_base": 2026122301},
+    "active": "explore_stage1_v2",
+    "explore_stage1_v2": {"seed_base": 2026122401},
+    "explore_pool": {"seed_base": 2026122301, "status": "RETIRED"},
     "confirm_reserved_pool": {"seed_base": 2026122399, "status": "LOCKED: NEVER CALL IN EXPLORATION"}
   },
   "smoke": {
-    "scenario": "S1_ModCopyBurden", "kernel": "K1_Binomial", "policy": "AT_Ref",
+    "scenario": "S1_ModCopyBurden", "kernel": "K0_ExactTwoType", "policy": "AT_Ref",
     "init": "init_fixed_det", "experiment": "smoke", "split": "smoke", "traj_idx": 0
   }
 }

@@ -25,17 +25,35 @@ ARMS = [(name, r) for name, spec in CFG["kernels"].items()
         if spec["role"] != "diagnostic_only" for r in spec.get("rho_K2", [None])]
 
 
-def stream(kernel, *, idx=0, scenario=S0, split="unit", pool="explore_pool"):
+def _released():
+    path = TRACK / "results" / "stage1_explore" / "repro_manifest.json"
+    if not path.is_file():
+        return False
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    return (manifest.get("K0_FORMAL_GATE") == "PASS"
+            and manifest.get("source_dirty") is False)
+
+
+RELEASED = _released()
+POLICY_KERNEL = k.BINOMIAL if RELEASED else k.EXACT
+BOOK_CASES = [
+    pytest.param(kernel, rho, id=f"{kernel}-{rho}-" + (
+        "trajectory" if RELEASED or kernel == k.EXACT else "analytic"))
+    for kernel, rho in ARMS
+]
+
+
+def stream(kernel, *, idx=0, scenario=S0, split="unit", pool="explore_stage1_v2"):
     return make_rng(experiment="acceptance", scenario=scenario, kernel=kernel,
                     policy="fixture", split=split, traj_idx=idx, pool=pool)
 
 
 def test_frozen_source_and_address():
     assert list(SPEC.parent.glob("*.json")) == [SPEC]
-    assert sha256(SPEC.read_bytes()).hexdigest() == "93ac4c8c583236a481a05d8d49399636fe818b1a0689a6c4f4a90203858379fc"
+    assert sha256(SPEC.read_bytes()).hexdigest() == "c6b39d21d281659cc9c1968881d3e11d40bf2646c13aeaca217c0b927903d26a"
     assert len(ARMS) == 7 and all(name != k.UNCOUPLED for name, _ in ARMS)
     assert set(CFG["Q1"]["P_test"]).isdisjoint(CFG["Q1"]["P_train"])
-    base = CFG["rng"]["explore_pool"]["seed_base"]
+    base = CFG["rng"]["explore_stage1_v2"]["seed_base"]
     raw = f"{base}|acceptance|{S0}|{k.EXACT}|fixture|unit|0"
     ref = np.random.PCG64(int(sha256(raw.encode()).hexdigest(), 16))
     assert stream(k.EXACT).bit_generator.random_raw() == ref.random_raw()
@@ -73,12 +91,28 @@ def test_counterexample_and_mutation():
         if name == k.BETA:
             assert k.exact_moments(name,6,rho).variance == 3*(1+11*F(str(rho)))
     with pytest.raises(ValueError):
-        k.sample(k.BETA,[1],stream(k.BETA),rho=0)
+        k.exact_pmf(k.BETA, 1, rho=0)
 
 
 @pytest.mark.parametrize("scenario", (S0,S1))
-@pytest.mark.parametrize("kernel,rho", ARMS)
+@pytest.mark.parametrize("kernel,rho", BOOK_CASES)
 def test_full_clock_and_books(scenario,kernel,rho):
+    if not RELEASED and kernel != k.EXACT:
+        # Verify one division for every possible pair without sampling a path.
+        prices = CFG["scenarios"][scenario]
+        for mother in (0, 1, 6):
+            pmf = k.exact_pmf(kernel, mother, rho)
+            assert sum(pmf.values()) == 1
+            for left, weight in pmf.items():
+                right = 2*mother - left
+                assert weight >= 0 and pmf[right] == weight
+                assert min(left, right) >= 0
+                maint = P["c0"] + prices["c_k"] * mother
+                rep = P["c_rep"] + prices["c_dup"] * mother
+                assert 0 < rep <= P["B"] - maint
+                assert rep == pytest.approx(12 * maint)
+                assert 2*P["c0"] + prices["c_k"]*(left+right) == pytest.approx(2*maint)
+        return
     for rep in range(2):
         tr = engine.run(policies.policy_by_name("AT_Ref"), kernel=kernel, rho=rho,
                         scenario=scenario, init=DET,
@@ -88,9 +122,9 @@ def test_full_clock_and_books(scenario,kernel,rho):
         assert tr.obs_ticks==tuple(range(0,60,2)) and len(tr.y)==30
         assert tr.u[::2] == tr.u[1::2]
         assert tr.E_T == sum(tr.u)
-        assert tr.D_T == sum(tr.n)/(61*400)
-        assert tr.tau_exit == next((t for t,n in enumerate(tr.n) if n>400),None)
-        assert tr.R_T == int(max(tr.n)>400)
+        assert tr.D_T == sum(tr.n)/(61*P["N_fail"])
+        assert tr.tau_exit == next((t for t,n in enumerate(tr.n) if n>P["N_fail"]),None)
+        assert tr.R_T == int(max(tr.n)>P["N_fail"])
         for t,entry in enumerate(tr.ledgers):
             assert abs(entry.E_maint + entry.E_rep + entry.B_unused - P["B"]) < 1e-12
             assert min(entry.E_maint,entry.E_rep,entry.B_unused) >= 0
@@ -104,12 +138,21 @@ def test_full_clock_and_books(scenario,kernel,rho):
                                                 prices["c_dup"]*entry.copies_duplicated)
 
 
-@pytest.mark.parametrize("kernel,rho", ARMS)
+@pytest.mark.parametrize("kernel,rho", BOOK_CASES)
 def test_synchronous_linear_baseline(kernel,rho,monkeypatch):
     # Isolated linear limit with positive copy prices and no application penalty.
     c = dict(CFG["scenarios"][S1], gamma_burden=0)
     monkeypatch.setitem(CFG["scenarios"], "linear_fixture", c)
-    p = dict(P,T=4,p0=1,d0=0,d_max=0,B=10**6)
+    if not RELEASED and kernel != k.EXACT:
+        # Verify the linear identity on the whole support, with no transitions.
+        base, price = F(str(P["c0"])), F(str(c["c_k"]))
+        for m in (0, 1, 6, 12):
+            law = k.exact_pmf(kernel, m, rho)
+            assert sum((j + (2*m-j))*mass for j,mass in law.items()) == 2*m
+            assert sum((base + price*j)*mass for j,mass in law.items()) == base + price*m
+        return
+    # Set a fixture threshold equal to first-division size to check strict exit.
+    p = dict(P,T=4,p0=1,d0=0,d_max=0,B=10**6,N_fail=2*P["N0"])
     tr = engine.run(policies.Constant(0),kernel=kernel,scenario="linear_fixture",init=DET,rho=rho,
                     rng=stream(f"{kernel}:{rho}",split="linear"),process=p)
     for g,n in enumerate(tr.n):
@@ -121,7 +164,7 @@ def test_synchronous_linear_baseline(kernel,rho,monkeypatch):
                     == 2**g*(P["c0"]*tr.n[0] + price*tr.total_copies[0]))
         if g < p["T"]:
             assert tr.ledgers[g].E_maint == P["c0"]*n+c["c_k"]*tr.total_copies[g]
-    assert tr.n[1]==P["N_fail"] and tr.tau_exit==2
+    assert tr.n[1]==p["N_fail"] and tr.tau_exit==2
 
 
 def test_extinction_and_uncoupled_flux():
@@ -130,19 +173,29 @@ def test_extinction_and_uncoupled_flux():
                   rng=stream(k.EXACT,split="extinction"),process=p)
     assert tr.n[1:]==(0,)*4 and tr.max_k[1:]==(None,)*4
     assert tr.E_T==p["T"] and tr.ledgers[0].E_maint>0 and tr.ledgers[1].phi_M==1
+    if not RELEASED:
+        law = k.exact_pmf(k.UNCOUPLED,6)
+        flux = [(a+b-12, x*y) for a,x in law.items() for b,y in law.items()]
+        assert sum(d*w for d,w in flux) == 0
+        assert sum(abs(d)*w for d,w in flux) > 0
+        assert sum(d*d*w for d,w in flux) == 6
+        return
     start=np.full(128,6)
     end,entry=engine.step(start,0,stream(k.UNCOUPLED),kernel=k.UNCOUPLED,
-                          scenario=S0,process=dict(P,d0=0,p0=1))
+                          scenario=S0,process=dict(P,d0=0,p0=1,B=2000))
     assert entry.absolute_flux>0
     assert int(end.sum()-2*start.sum())==entry.copy_residual
 
 
 def test_no_clip_and_overflow_is_explicit():
     big = 2**54 + 11
-    a,b=k.sample(k.ZERO_FREE,[big],stream(k.ZERO_FREE))
+    law = k.exact_pmf(k.ZERO_FREE,big)
+    assert min(law)>2**53 and min(law)+max(law)==2*big
+    arm = k.ZERO_FREE if RELEASED else k.EXACT
+    a,b=k.sample(arm,[big],stream(arm))
     assert int(a[0])+int(b[0])==2*big and min(a[0],b[0])>2**53
     with pytest.raises(OverflowError):
-        k.sample(k.EXTREME,[2**62],stream(k.EXTREME))
+        k.sample(k.EXTREME if RELEASED else k.EXACT,[2**62],stream(arm))
 
 
 class InOrder:
@@ -154,14 +207,14 @@ class InOrder:
 
 
 def test_lottery_skips_expensive_survivor_and_accepts_exact_balance():
-    # Maintenance costs 4 in S1. A 6-RU request loses, then an exact 2-RU request wins.
+    # Maintenance costs 3 in S1. Skip the 24-RU request and spend exactly 12 RU.
     state,entry=engine.step(np.array([100,0]),0,InOrder(),kernel=k.EXACT,scenario=S1,
-                            process=dict(P,B=6,d0=0,p0=1))
+                            process=dict(P,B=15,d0=0,p0=1))
     assert entry.applicants==2 and entry.divisions==1 and entry.B_unused==0
     assert state.tolist()==[100,0,0]
     _,entry=engine.step(np.array([100,0]),0,InOrder(),kernel=k.EXACT,scenario=S1,
-                        process=dict(P,B=2,d0=0,p0=1))
-    assert entry.phi_M==0.5 and entry.E_rep==0 and entry.E_maint==2
+                        process=dict(P,B=1.5,d0=0,p0=1))
+    assert entry.phi_M==0.5 and entry.E_rep==0 and entry.E_maint==1.5
 
 
 def test_observation_only_information_and_history():
@@ -209,9 +262,9 @@ def test_positive_joint_law_and_closed_loop(init):
     assert np.array_equal(actual,np.array(theta.loads)[types])
     nr=int(types.sum())
     if init==DET:
-        assert (len(types)-nr,nr)==(160,40)
+        assert (len(types)-nr,nr)==(271,9)
     else:
-        assert nr==rng().binomial(200,0.20)
+        assert nr==rng().binomial(280,9/280)
     policy=policies.policy_by_name("AT_Ref")
     tr=engine.run(policy,kernel=k.EXACT,scenario=S1,init=init,rng=rng())
     ref=s.rollout_closed_loop(theta,policy,rng=rng(),scenario=S1,init=init)
@@ -221,14 +274,15 @@ def test_positive_joint_law_and_closed_loop(init):
 def test_binomial_initial_variance_exact():
     class RequireBinomial:
         def binomial(self,n,p):
-            assert (n,p)==(200,0.2)
+            assert (n,p)==(280,9/280)
             return 37
     for theta in (None,s.Theta.exact(RAND)):
         assert np.count_nonzero(engine.initialize(RAND,RequireBinomial(),theta=theta))==37
     n=P["N0"]
-    q=F(str(CFG["initial"][RAND]["p_R"]))
+    q=F(9,280)
+    assert CFG["initial"][RAND]["p_R"] == float(q)
     masses=[math.comb(n,j)*q**j*(1-q)**(n-j) for j in range(n+1)]
-    assert sum(masses)==1 and sum((j-n*q)**2*m for j,m in enumerate(masses))==32
+    assert sum(masses)==1 and sum((j-n*q)**2*m for j,m in enumerate(masses))==F(9*271,280)
 
 
 def test_policies_exposure_and_negative_boundary():
@@ -236,7 +290,7 @@ def test_policies_exposure_and_negative_boundary():
     forced=policies.candidates(q["forced_class"])
     nested=policies.candidates(q["nested_class"])
     cis=policies.policy_by_name("CIS")
-    assert len(forced)==16 and len(nested)==33
+    assert len(forced)==15 and len(nested)==31
     assert set(forced)<set(nested) and cis in nested and cis not in forced
     for pi in forced:
         u=()
@@ -244,8 +298,8 @@ def test_policies_exposure_and_negative_boundary():
             u+=(pi.select_action(t,(1000,)*(t//P["delta_obs"]+1),u),)*P["delta_obs"]
         assert u.count(0)>=q["m"] and not any(u[q["max_on"]:q["max_on"]+q["m"]])
     def path(policy):
-        return engine.run(policy,kernel=k.BINOMIAL,scenario=S1,init=DET,
-                          rng=stream(k.BINOMIAL,split="identical"))
+        return engine.run(policy,kernel=POLICY_KERNEL,scenario=S1,init=DET,
+                          rng=stream(POLICY_KERNEL,split="identical"))
     assert path(cis)==path(policies.Periodic(P["T"],1))
     exp=[P["T"]/2]*CFG["budget"]["M_train"]
     assert policies.constant_from_training(exp,split="train").dose==0.5
@@ -255,14 +309,14 @@ def test_policies_exposure_and_negative_boundary():
 
 def test_seed_guard_and_replay():
     with pytest.raises(PermissionError):
-        stream(k.EXACT,pool="confirm_reserved_pool")
+        stream(k.EXACT,pool="unallocated_test_namespace")
     with pytest.raises(ValueError):
         stream(k.EXACT,split="a|b")
     assert len({stream(k.EXACT,split=spl).bit_generator.random_raw()
                 for spl in ("train","val","test","iid_pred","iid_test")})==5
     def replay():
-        tr=engine.run(policies.policy_by_name("Intermittent_8on_6off"),kernel=k.BINOMIAL,
-                      scenario=S0,init=DET,rng=stream(k.BINOMIAL,split="replay"))
+        tr=engine.run(policies.policy_by_name("Intermittent_8on_6off"),kernel=POLICY_KERNEL,
+                      scenario=S0,init=DET,rng=stream(POLICY_KERNEL,split="replay"))
         return json.dumps(asdict(tr)).encode()
     assert replay()==replay()
 
@@ -277,7 +331,7 @@ def test_causal_filter_no_future_action_or_state_leak():
     assert np.array_equal(a[:3],b[:3]) and a[3]!=b[3]
     assert np.array_equal(a[:3],terms([0.]*4,ys=(200,210,200)))
     assert np.array_equal(a,terms([0.]*6+[1.,1.]))
-    assert a[0]==pytest.approx(-s.observation_logpmf(200,200,P))
+    assert a[0]==pytest.approx(-s.observation_logpmf(200,P["N0"],P))
     assert math.exp(s.observation_logpmf(0,0,P))==pytest.approx(0.5*math.erfc(-.5/(2*math.sqrt(2))))
     assert math.isfinite(s.observation_logpmf(5000,1,P))
 
@@ -315,8 +369,9 @@ def test_near_set_and_endpoint_classification():
 
 
 def test_frozen_wasserstein_and_companion_baseline():
-    a=np.arange(200)[:,None]+np.zeros((200,30))
-    b=a[::-1]+20
+    n=CFG["budget"]["M_test"]
+    a=np.arange(n)[:,None]+np.zeros((n,30))
+    b=a[::-1]+17
     assert assessment.marginal_w1(a,b)==pytest.approx(.05)
     assert assessment.epsilon_y(a,b)==pytest.approx(.1)
     assert assessment.epsilon_y(a,a.copy())==.03
@@ -355,7 +410,7 @@ def test_nested_validation_and_training_only_exposure():
     labels = list(pt._domain())
     grid = [dict(policy=k,val=dict(R_T=float(k!="CIS"),E_T=60)) for k in labels]
     selected = pt.select_grid(grid)
-    assert len(grid)==33 and selected[pt.NESTED]=="CIS" and selected[pt.FORCED]!="CIS"
+    assert len(grid)==31 and selected[pt.NESTED]=="CIS" and selected[pt.FORCED]!="CIS"
     with pytest.raises(ValueError):
         pt.select_grid([r for r in grid if r["policy"]!="CIS"])
     exposures = [12.]*CFG["budget"]["M_train"]
@@ -412,33 +467,37 @@ def test_lottery_skips_unaffordable_application_before_last_cheap_one():
         def permuted(self,labels,axis):
             return np.sort(labels,axis=axis)
     cap = credit_limits(s.Theta.exact(),S1)
-    counts = np.array([[[497,1],[496,1],[100,1]]])
+    counts = np.array([[[567,1],[566,1],[100,1]]])
     apps = np.array([[[1,1],[2,1],[2,1]]])
     actual = accept_counts(counts,apps,cap,[ExpensiveFirst()])
     np.testing.assert_array_equal(actual,[[[0,0],[0,1],[2,1]]])
-    # Six R, 491 S cost 497.72 RU, so an R still fits. Eight R and 489 S
-    # leave 2.04 RU, enough only for the S after skipping the R.
-    actual = accept_counts(np.array([[[489,8]]]),np.array([[[1,1]]]),cap,[ExpensiveFirst()])
+    # 559 S and 8 R cost 567.48 RU. The remaining 12.52 RU covers S but
+    # falls short of 12.72 RU for R, which is first in the permutation.
+    actual = accept_counts(np.array([[[559,8]]]),np.array([[[1,1]]]),cap,[ExpensiveFirst()])
     np.testing.assert_array_equal(actual,[[[1,0]]])
 
 
 def test_q1_frozen_iid_and_joint_bands_with_synthetic_arrays(monkeypatch):
     from src import prediction
+    n = CFG["budget"]["M_test"]
+    ticks = P["T"] // P["delta_obs"]
     def batch(value,exits):
-        return SimpleNamespace(y=np.full((200,30),value), R_T=np.arange(200)<exits)
+        return SimpleNamespace(y=np.full((n,ticks),value), R_T=np.arange(n)<exits)
     def resamples(truth,predictions,**kwargs):
         # Deterministic bootstrap fixture with two symmetric values, no generated paths.
-        return np.array([[[12000,30000],[0,10]],[[0,18000],[-2,8]]]*5000).transpose(1,0,2)
+        unit = n*ticks
+        return np.array([[[2*unit,5*unit],[0,100]],
+                         [[0,3*unit],[-20,80]]]*5000).transpose(1,0,2)
     monkeypatch.setattr(prediction,"_bootstrap",resamples)
-    cells = {p:dict(iid_pred=batch(1,0),iid_test=batch(9,0),test=batch(2,1),
-                    predictions={"a":batch(3,0),"b":batch(6,10)}) for p in CFG["Q1"]["P_test"]}
+    cells = {p:dict(iid_pred=batch(1,0),iid_test=batch(9,0),test=batch(2,10),
+                    predictions={"a":batch(3,0),"b":batch(6,100)}) for p in CFG["Q1"]["P_test"]}
     scored = prediction.score_holdouts(cells,scenario=S0,init=DET,source_arm="fixture",
                                        calibrated=True,converged=True,supported=True)
     for row in scored.values():
-        assert row["L_Y_iid_baseline"]==.02 and row["eps_Y"]==.04
+        assert row["L_Y_iid_baseline"]==8/340 and row["eps_Y"]==16/340
         assert row["Y_status"]==row["R_status"]=="PASS"
         assert row["candidates"]["a"]["abs_risk_ci"]==[0,.01]
-        assert row["candidates"]["b"]["L_Y_ci"]==[.0075,.0125]
+        assert row["candidates"]["b"]["L_Y_ci"]==[3/340,5/340]
 
 
 def test_q3_simultaneous_reversal_requires_strict_margin():
@@ -485,7 +544,7 @@ def test_causal_predictive_nll_matches_ordered_reference():
     # Each trajectory's partial-lottery padding controls its PCG64 draw count.
     theta=s.Theta.exact()
     cap=credit_limits(theta,S1)
-    counts=np.array([[[388,80],[421,60],[419,68]],[[406,67],[390,72],[430,46]]])
+    counts=np.array([[[388,80],[421,60],[440,68]],[[406,67],[390,72],[430,46]]])
     apps=np.array([[[18,6],[9,8],[2,4]],[[31,10],[33,9],[28,7]]])
     streams=[stream(k.EXACT,idx=i) for i in range(2)]
     expected=np.zeros_like(apps)
@@ -496,11 +555,11 @@ def test_causal_predictive_nll_matches_ordered_reference():
         for h,order in enumerate(g.permuted(labels,axis=1)):
             ns,nr=counts[i,h]
             for label in order:
-                if label==1 and nr<=cap[ns+2]:
-                    ns+=2
+                if label==1 and nr<=cap[ns+12]:
+                    ns+=12
                     expected[i,h,0]+=1
-                elif label==-1 and nr+2<=cap[ns]:
-                    nr+=2
+                elif label==-1 and nr+12<=cap[ns]:
+                    nr+=12
                     expected[i,h,1]+=1
     replay=[stream(k.EXACT,idx=i) for i in range(2)]
     np.testing.assert_array_equal(accept_counts(counts,apps,cap,replay),expected)

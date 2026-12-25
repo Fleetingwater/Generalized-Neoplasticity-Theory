@@ -1,4 +1,4 @@
-"""Deterministic parallelism across F3 starts. Data supplied here contain Y,u only."""
+"""Stage-1 deterministic causal moment/EKF fitting, before any held-out rollout."""
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict
 from functools import lru_cache
@@ -9,8 +9,10 @@ from time import perf_counter
 import numpy as np
 
 from .config import CFG, make_rng
-from .particle import Panel
-from .surrogate import FIT, FitResult, Theta, TrainingLikelihood, _search, theta_near
+from .ekf import native_library
+from .kernels import EXACT
+from .surrogate import (FIT, FitResult, Theta, _search, causal_ekf_nll,
+                        paired_validation, theta_near)
 
 FAMILIES = (5, 7, 13)
 
@@ -19,62 +21,80 @@ def ident(fit):
     return f"p{fit.theta.n_params}-s{fit.start}"
 
 
-def _job(dim, start, scenario, init, arm, train, validation, names, val_names):
+def _boundary(theta):
+    """Report the boxes hit by the final coordinates, including fixed starts."""
+    params = [("zS", theta.loads[0], FIT["z_max"]),
+              ("zR", theta.loads[1], FIT["z_max"]),
+              ("r_fraction", theta.r_fraction, 1.)]
+    params.extend((f"q{i}", value, 1.) for i, value in enumerate(theta.q))
+    if theta.n_params == 13:
+        params.extend((f"eta{i}", v, FIT["eta_max"]) for i, v in enumerate(theta.eta))
+    fields = [name for name, v, high in params if v in (0., high)]
+    if theta.loads[0] == theta.loads[1]:
+        fields.append("zS=zR")
+    return fields
+
+
+def _job(dim, start, scenario, init, arm, train, validation):
     begin = perf_counter()
-    panel = Panel(train, names, scenario, init, arm, "train")
-    valid = Panel(validation, val_names, scenario, init, arm, "val")
     anchor = Theta.exact(init)
     if start:
-        generator = make_rng(experiment=f"Q1_fit:{init}",scenario=scenario,
-                             kernel=f"{arm}:{dim}",policy="pooled",split="train",traj_idx=start)
+        generator = make_rng(experiment=f"Q1_fit:{init}", scenario=scenario,
+                             kernel=f"{arm}:{dim}", policy="pooled", split="train", traj_idx=start)
         x = generator.random(dim)
     else:
         x = np.zeros(dim)
         x[:2] = np.asarray(anchor.loads)/FIT["z_max"]
         x[2] = anchor.r_fraction
 
-    likelihood = TrainingLikelihood(panel, names)
-
     @lru_cache(maxsize=None)
     def objective(theta):
-        return likelihood(theta)
+        return causal_ekf_nll(theta, *train, scenario)
 
-    # The same unit-cube poll and stopping rule as the scalar reference implementation.
+    stats = dict(backend="C" if native_library() is not None else "NumPy")
+    result = None
     try:
-        theta, training, converged = _search(x, objective)
-        losses = tuple(map(float, valid(theta)))
-        if not all(map(math.isfinite, (training, *losses))):
+        theta, training, converged = _search(x, objective, trace=stats)
+        losses = causal_ekf_nll(theta, *validation, scenario, terms=True).sum(axis=1)
+        if not math.isfinite(training) or not np.isfinite(losses).all():
             raise ArithmeticError("nonfinite likelihood")
+        result = FitResult(theta, bool(converged), tuple(map(float, losses)), training, start)
+        stats["boundary_fields"] = _boundary(theta)
+        stats["boundary"] = bool(stats["boundary_fields"])
+        if not converged:
+            stats["failure"] = "ITERATION_LIMIT"
     except ArithmeticError as exc:
-        return None, dict(seconds=perf_counter()-begin, failure=type(exc).__name__,
-                          distinct_training_evaluations=objective.cache_info().misses)
-    result = FitResult(theta, bool(converged), losses, training, start)
-    diagnostics = dict(seconds=perf_counter()-begin, cis_cache_hits=likelihood.hits,
-                       nfev=objective.cache_info().hits+objective.cache_info().misses,
-                       distinct_training_evaluations=objective.cache_info().misses)
-    if dim == FAMILIES[0] and start == 0 and arm == "K0_ExactTwoType":
-        # Same evaluation budget, no use for selection. Compare the known embedded
-        # model's training loss to the optimizer's output to isolate search failures.
-        diagnostics["initial_exact_training_nll"] = objective(anchor)
-        diagnostics["initial_exact_validation_nll"] = math.fsum(valid(anchor))
-    return result, diagnostics
+        stats.update(failure=type(exc).__name__, boundary_fields=[], boundary=None)
+    info = objective.cache_info()
+    stats.update(seconds=perf_counter()-begin, nfev=info.hits+info.misses,
+                 distinct_training_evaluations=info.misses,
+                 exhausted=stats.get("failure") == "ITERATION_LIMIT")
+    return result, stats
+
+
+def _matrix(rows, labels, split):
+    expected = CFG["budget"]["M_"+split]
+    if (len(rows) != len(labels) or set(labels) != set(CFG["Q1"]["P_train"]) or
+            any(labels.count(name) != expected for name in set(labels))):
+        raise ValueError("invalid training/validation split")
+    return tuple(np.asarray([getattr(row, key) for row in rows]) for key in ("y", "u"))
 
 
 def fit_registered(train, validation, *, names, val_names, scenario, init, arm, workers, save):
+    """Preserve every start and every near solution, including parameter ties."""
+    if init != "init_fixed_det":
+        raise ValueError("Stage-1 EKF requires the fixed initial law")
+    train = _matrix(train, names, "train")
+    validation = _matrix(validation, val_names, "val")
     starts = FIT["n_starts"]
-    for rows, labels, split in [(train,names,"train"),(validation,val_names,"val")]:
-        expected = CFG["budget"]["M_"+split]
-        if (len(rows) != len(labels) or set(labels)!=set(CFG["Q1"]["P_train"]) or
-                any(labels.count(name)!=expected for name in set(labels))):
-            raise ValueError("invalid training/validation split")
     fits, log, clocks = [], [], {}
     all_start = perf_counter()
-    # Starts have independent addresses. Queue larger families first so that
-    # their long-running polls can overlap subsequent smaller jobs.
+    # Prepare the external cache once, before parallel jobs request a library.
+    native_library()
     completed = {}
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-        jobs = {pool.submit(_job,dim,i,scenario,init,arm,train,validation,names,val_names):(dim,i)
-                for dim in reversed(FAMILIES) for i in range(starts)}
+        jobs = {pool.submit(_job, d, i, scenario, init, arm, train, validation): (d, i)
+                for d in reversed(FAMILIES) for i in range(starts)}
         for job in as_completed(jobs):
             dim, i = jobs[job]
             result, stats = job.result()
@@ -85,30 +105,40 @@ def fit_registered(train, validation, *, names, val_names, scenario, init, arm, 
                 record = dict(id=f"p{dim}-s{i}", start=i, converged=False,
                               validation_nll=None, train_nll=None, **stats)
             completed[dim, i] = result, record, elapsed
-            save(record)
-            print(scenario,arm,record["id"],"converged",record["converged"],
-                  "evaluations",stats["distinct_training_evaluations"],
-                  "elapsed",round(elapsed,2),flush=True)
+            print(scenario, arm, record["id"], "converged", record["converged"],
+                  "evaluations", stats["distinct_training_evaluations"],
+                  "elapsed", round(elapsed, 2), flush=True)
     elapsed = perf_counter()-all_start
     for dim in FAMILIES:
-        family = [completed[dim,i] for i in range(starts)]
-        # Wall spans overlap. Only fit_seconds measures time for all starts.
-        clocks[str(dim)] = max(t for _,_,t in family) - min(t-r["seconds"] for _,r,t in family)
-        fits.extend(f for f,_,_ in family if f is not None)
-        log.extend(r for _,r,_ in family)
+        family = [completed[dim, i] for i in range(starts)]
+        clocks[str(dim)] = max(t for _, _, t in family) - min(t-r["seconds"] for _, r, t in family)
+        fits.extend(f for f, _, _ in family if f is not None)
+        log.extend(r for _, r, _ in family)
     near = theta_near(fits, val_policies=val_names)
-    counts = {str(d):sum(f.converged for f in fits if f.theta.n_params==d) for d in FAMILIES}
-    summary = dict(family_seconds=clocks, family_spans_overlap=True,
-                   fit_seconds=elapsed, converged=counts,
-                   near=[ident(r) for r in near], reliable=all(counts.values()),
-                   all_starts=[dict(id=r["id"],converged=r["converged"],train_nll=r["train_nll"],
-                                    validation_nll=math.fsum(r["validation_nll"]) if r["validation_nll"] else None,
-                                    failure=r.get("failure"),
-                                    evaluations=r["distinct_training_evaluations"]) for r in log])
+    ids = [ident(f) for f in near]
+    counts = {str(d): sum(f.converged for f in fits if f.theta.n_params == d) for d in FAMILIES}
+    summary = dict(family_seconds=clocks, family_spans_overlap=True, objective="~L_EKF",
+                   fit_seconds=elapsed, converged=counts, near=ids, all_starts=[],
+                   reliable=all(n == starts for n in counts.values()) and bool(near))
+    for r in log:
+        losses = r["validation_nll"]
+        delta, se = (paired_validation(losses, near[0].validation_nll, val_names)
+                     if near and losses else (None, None))
+        r.update(paired_delta_nll=delta, paired_SE=se, near=r["id"] in ids)
+        save(r)
+        row = {k: v for k, v in r.items() if k not in ("theta", "validation_nll")}
+        row.update(validation_nll=math.fsum(losses) if losses else None,
+                   failure=r.get("failure"), evaluations=r["distinct_training_evaluations"])
+        summary["all_starts"].append(row)
     if near:
-        summary["selected"] = ident(near[0])
+        summary["selected"] = ids[0]
         summary["selected_theta"] = asdict(near[0].theta)
-    if "initial_exact_training_nll" in log[0]:
-        for key in ("initial_exact_training_nll", "initial_exact_validation_nll"):
-            summary[key] = log[0][key]
-    return summary, {ident(f):f.theta for f in near}
+    # Truth is scored separately and is never inserted into the near set.
+    if arm in (EXACT, CFG["Q1"]["active_diag"]["name"]):
+        truth = Theta.exact(init) if arm == EXACT else Theta.active_diag(init)
+        summary["truth_training_nll"] = causal_ekf_nll(truth, *train, scenario)
+        summary["truth_validation_nll"] = causal_ekf_nll(truth, *validation, scenario)
+        if arm == EXACT:
+            summary["initial_exact_training_nll"] = summary["truth_training_nll"]
+            summary["initial_exact_validation_nll"] = summary["truth_validation_nll"]
+    return summary, {ident(f): f.theta for f in near}
