@@ -10,7 +10,7 @@ Under a finite budget, when does local expansion impair a system’s ability to 
 |---|---|---|
 | [A · Perturbation and recovery](02_TRACK_A_PERTURBATION_RECOVERY/README.md) | W2 frozen | 混池取样和撤除后时间断层使同谱系恢复无法识别。 |
 | [B1 · Resource governance](03_TRACK_B_RESOURCE_GOVERNANCE/README.md) | Archived | v0.3 未见预设风险反转。v0.4.1 超过时间上限，未作全批裁决。 |
-| C · Coordination and early warning | Deferred | 尚未启动。 |
+| [C · ecDNA inheritance and control](04_TRACK_C_ECDNA_COARSENING_CONTROL/README.md) | `STAGE1_EXPLORATION_COMPLETE (CONFIRM_LOCKED)` | 固定迁移在一个设置出现风险排序反转。逐核调优后 0/6 达到反转标准。[探索结果](04_TRACK_C_ECDNA_COARSENING_CONTROL/results/SUMMARY.md) |
 
 **B1 results.** The capped run recorded 49,639 of 60,416 planned paths in 5,905.459 seconds against a 2,700-second limit. Of these, 23,424 paths are verifiably within the time limit. None of the 12 in-window H1 comparisons met both the effect and precision thresholds. One maintenance packet pair out of 128 showed the full event sequence. [Closure record](03_TRACK_B_RESOURCE_GOVERNANCE/B1_CLOSURE_SUMMARY.md) · [Timing and results](03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/W4_V041_EXPLORATION_SUMMARY.md)
 
@@ -18,19 +18,20 @@ Future tracks D and E start with a separate proposal. Each must specify competin
 
 ## Verification · 离线复核
 
-From the repository root, use CPython 3.12.16 to match the original seal. The engine uses the standard library. The test suite requires pytest 8.4.2.
+From a full clone, run the following at the repository root. The release uses CPython 3.12.16 and pytest 8.4.2. Track C also uses NumPy 2.3.5 and a C compiler for the native backend. [Local setup](00_GOVERNANCE/REPO_MANAGEMENT_SPEC_v1.0.md) keeps computation outside Git.
 
 ```sh
 shasum -a 256 -c 00_GOVERNANCE/RELEASE_SHA256SUMS.txt
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install pytest==8.4.2
-cd 03_TRACK_B_RESOURCE_GOVERNANCE
+python -m pip install pytest==8.4.2 numpy==2.3.5
+python3 scripts/repo_setup.py init-local
+python3 scripts/repo_setup.py doctor
 env -u B1_AUDIT_LOG PYTHONDONTWRITEBYTECODE=1 pytest -v
-PYTHONPATH=src python -B -c 'from gnt_b1.v041_gate import verify_seal; print(verify_seal()["status"])'
+(cd 03_TRACK_B_RESOURCE_GOVERNANCE && PYTHONPATH=src python -B -c 'from gnt_b1.v041_gate import verify_seal; print(verify_seal()["status"])')
 ```
 
-Expected **89 passed** (48 regression tests and 41 pre-run checks) and **PRE_RUN_SEALED**. These commands check the implementation without starting an exploration.
+Expected **186 passed** across the repository and **PRE_RUN_SEALED** for B1. These checks do not start a research batch. The [Track C guide](04_TRACK_C_ECDNA_COARSENING_CONTROL/README.md) explains how to reproduce Step B in a separate clone. The original Step A stop remains in effect.
 
 **Reproduction limits.** The public edition retains summary tables and historical manifests. The [v0.1 scripts](03_TRACK_B_RESOURCE_GOVERNANCE/README.md) can regenerate detailed simulation tables using the frozen exploration seeds in a separate copy. The v0.4.1 interruption and the exact set of completed paths cannot be reconstructed from seeds. Its one-time allocation is exhausted.
 
