@@ -39,13 +39,15 @@ def _support(training):
 
 
 def q1(draw, folder, scenario, init, kernel, rho, workers, calibrated=True):
+    from .routing import targets
+    if (scenario, kernel, rho) not in targets() or init != FIXED:
+        raise PermissionError("Step B covers only new S1 targets")
     start = perf_counter()
     arm = arm_name(kernel,rho)
     budget = CFG["budget"]
-    truth = Theta.active_diag(init) if kernel == ACTIVE["name"] else None
     params = dict(init=init, scenario=scenario, kernel=kernel, rho=rho)
 
-    def generate(name, split, count, theta=truth, experiment="Q1_data"):
+    def generate(name, split, count, theta=None, experiment="Q1_data"):
         return draw(**params,experiment=experiment,policy=policy_by_name(name),
                     label=name,split=split,count=count,theta=theta)
 
@@ -70,7 +72,7 @@ def q1(draw, folder, scenario, init, kernel, rho, workers, calibrated=True):
                          for key,theta in near.items()})
     before_bootstrap = perf_counter()
     policies = score_holdouts(cells, scenario=scenario, init=init, source_arm=arm, calibrated=calibrated,
-                               converged=fit["reliable"], supported=supported)
+                               converged=fit["reliable"], supported=supported, step_b=True)
     for name, report in policies.items():
         report["decision"] = decision(report["Y_status"], report["R_status"])
         if kernel == UNCOUPLED:
@@ -88,7 +90,7 @@ STOP = "FAIL_OR_UNIDENTIFIED"
 
 
 def decision(y, r):
-    for flag in ("CALIBRATION_OR_FIT_FAILED", "UNSUPPORTED", "UNIDENTIFIED"):
+    for flag in ("OPTIMIZATION_UNRELIABLE", "CALIBRATION_OR_FIT_FAILED", "UNSUPPORTED", "UNIDENTIFIED"):
         if flag in (y, r):
             return flag
     if y == r == "MISMATCH":

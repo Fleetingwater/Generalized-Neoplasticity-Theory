@@ -1,5 +1,5 @@
 """Independent addressed paths. One lossless indexed archive per complete batch."""
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import fields
 import json
 import math
@@ -11,7 +11,6 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import numpy as np
 
 from .config import CFG, P, make_rng
-from .count_clock import count_batch
 from .kernels import EXACT, UNCOUPLED
 from .sim_engine import Ledger, run
 
@@ -20,9 +19,16 @@ def arm_name(kernel, rho):
     return kernel if rho is None else f"{kernel}:rho={rho}"
 
 
-def _batch(indices, address, scenario, init, kernel, rho, policy, theta):
-    if kernel == EXACT or theta is not None:
-        return count_batch(indices, address, scenario, init, policy, theta)
+def _batch(indices, address, scenario, init, kernel, rho, policy, theta, predictor):
+    if theta is not None:
+        if predictor is None:
+            raise PermissionError("no prediction engine on the discrete policy route")
+        return predictor(indices, address, scenario, init, policy, theta)
+    if address["experiment"].split(":")[0] in ("Q2", "Q3", "Q1_data"):
+        from .copy_clock import copy_batch
+        panel = copy_batch(indices, address, scenario, init, kernel, rho, policy)
+        if panel is not None:
+            return panel
     paths = [run(policy, kernel=kernel, rho=rho, scenario=scenario, init=init,
                  rng=make_rng(**address, traj_idx=i)) for i in indices]
     data = {k: np.array([getattr(t, k) for t in paths])
@@ -62,13 +68,24 @@ def _archive(path, data):
     # Level 1 compresses repeated zero and constant fields without losing precision.
     with ZipFile(path, "x", ZIP_DEFLATED, compresslevel=1) as archive:
         for field, values in data.items():
+            # Integer population sizes never exceed B/c0. Do not narrow copy counts.
+            if field in ("n", "deaths", "applicants", "divisions") and (
+                    values.min() >= 0 and values.max() < 32768):
+                values = values.astype(np.int16)
             with archive.open(field + ".npy", "w") as member:
                 np.lib.format.write_array(member, values, allow_pickle=False)
 
 
 class Recorder:
-    def __init__(self, folder, workers=1, *, gate_cells=None):
-        self.gate_cells = gate_cells
+    def __init__(self, folder, workers=1, *, gate_cells=None, route=None, predictor=None):
+        if route != "s1_prediction" and predictor is not None:
+            raise PermissionError("the discrete policy route has no predictor")
+        self.predictor = predictor
+        self.route = route
+        self.writing = ThreadPoolExecutor(max_workers=2)
+        self.pending = []
+        if gate_cells is not None:
+            raise PermissionError('legacy joint gate closed')
         self.root = folder / "paths"
         self.root.mkdir()
         self.addresses = set()
@@ -86,6 +103,10 @@ class Recorder:
         if self.pool is not None:
             self.pool.shutdown()
             self.pool = None
+        self.writing.shutdown()
+        for job in self.pending:
+            job.result()
+        self.pending.clear()
 
     def __enter__(self):
         return self
@@ -95,9 +116,13 @@ class Recorder:
 
     def __call__(self, *, experiment, scenario, init, kernel, rho, policy, label,
                  split, count, theta=None):
-        if kernel not in (EXACT, CFG["Q1"]["active_diag"]["name"]):
-            from .exploration import require_step_b
-            require_step_b(self.gate_cells or [])
+        if self.route is not None:
+            from .routing import authorize
+            authorize(self.route, experiment, scenario, init, kernel, rho, split, theta)
+            if count != CFG["budget"]["M_" + split.removeprefix("iid_")]:
+                raise ValueError("unregistered sample budget")
+        else:
+            raise PermissionError("legacy joint run closed after Step A")
         address = dict(experiment=f"{experiment}:{init}", scenario=scenario,
                        kernel=arm_name(kernel, rho), policy=label, split=split)
         key = tuple(address.values())
@@ -105,7 +130,7 @@ class Recorder:
             raise ValueError(f"duplicate batch address {key}")
         self.addresses.add(key)
         start = perf_counter()
-        args = (address, scenario, init, kernel, rho, policy, theta)
+        args = (address, scenario, init, kernel, rho, policy, theta, self.predictor)
         if self.pool is None:
             data = _batch(range(count), *args)
         else:
@@ -128,11 +153,16 @@ class Recorder:
         data["D_T"] = data["n"].sum(1) / ((P["T"] + 1) * P["N_fail"])
         data["obs_ticks"] = np.arange(0, P["T"], P["delta_obs"])
         name = f"batch-{len(self.addresses):05d}.npz"
-        _archive(self.root / name, data)
+        if len(self.pending) >= 3:
+            self.pending.pop(0).result()
+        self.pending.append(self.writing.submit(_archive, self.root / name, data))
+        if len(self.addresses) % 100 == 0:
+            print(self.root.parent.name, len(self.addresses), "batches", self.paths+count,
+                  "paths", round(self.simulation_seconds, 2), "simulation s", flush=True)
         with (self.root / "index.jsonl").open("a", encoding="utf8") as f:
             print(json.dumps(dict(address=address, count=count, file=name, max_residual=error),
                              allow_nan=False), file=f)
         self.paths += count
         return SimpleNamespace(**{k: data[k] for k in ("y", "u", "R_T", "D_T", "E_T")},
-                               absolute_flux=data["absolute_flux"].sum(axis=1),
+                               max_residual=error, absolute_flux=data["absolute_flux"].sum(axis=1),
                                copy_residual=data["copy_residual"].sum(axis=1))

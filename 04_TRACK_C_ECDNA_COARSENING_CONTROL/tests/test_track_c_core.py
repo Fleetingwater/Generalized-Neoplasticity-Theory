@@ -574,3 +574,88 @@ def test_causal_predictive_nll_matches_ordered_reference():
         theta=s.Theta((0,6),.2,(q,.03,.05,.02))
         assert objective(theta)==math.fsum(panel(theta))
     assert objective.hits==1
+
+
+def test_audited_route_is_s1_only():
+    from src import routing as r
+    status = r.verify_step_a()
+    assert status["historical_joint"] == "FAIL_OR_UNIDENTIFIED" and status["S1"] == "PASS"
+    assert status["S0"] == "S0_Q1_STOPPED_PER_STEP_A_AUDIT"
+    assert len(r.targets()) == 7
+    for arm, rho in r.arms():
+        for q in ("Q2", "Q3"):
+            for scenario in (S0,S1):
+                r.authorize("policies", q, scenario, DET, arm, rho, "test", None)
+        with pytest.raises(PermissionError):
+            r.authorize("s1_prediction", "Q1_data", S0, DET, arm, rho, "train", None)
+        if arm == k.EXACT:
+            with pytest.raises(PermissionError):
+                r.authorize("s1_prediction", "Q1_data", S1, DET, arm, rho, "test", None)
+        else:
+            assert (S1,arm,rho) in r.targets()
+            r.authorize("s1_prediction", "Q1_data", S1, DET, arm, rho, "val", None)
+    with pytest.raises(PermissionError):
+        r.authorize("policies","Q3",S1,DET,k.MENDELIAN,None,"test",object())
+    with pytest.raises(PermissionError):
+        r.authorize("policies","Q2",S0,DET,k.BINOMIAL,None,"train",None)
+
+
+def test_decoupled_optimizer_counts_every_start():
+    from src.exploration import check_starts
+    rows = [dict(id=f"p{d}-s{i}", converged=True, failure=None, paired_SE=1.,
+                 paired_delta_nll=0 if (d,i)==(5,0) else 3.)
+            for d in (5,7,13) for i in range(12)]
+    fit = dict(near=["p5-s0"], selected="p5-s0", reliable=True, all_starts=rows)
+    assert check_starts(fit)
+    rows[-1].update(converged=False, failure="ITERATION_LIMIT", paired_delta_nll=118477.)
+    assert not check_starts(fit)
+    rows.pop()
+    with pytest.raises(ValueError):
+        check_starts(fit)
+
+
+@pytest.mark.parametrize("eps", [.030,.080])
+def test_boundaries_remain_strict_for_step_b(eps):
+    from src.prediction import classify
+    hi = np.nextafter(eps, 1.)
+    assert classify([(0.,eps)],eps,[False]) == "PASS"
+    assert classify([(eps,hi)],eps,[False]) == "IMPRECISE"
+    assert classify([(hi,1.)],eps,[False]) == "MISMATCH"
+    assert classify([(hi,1.),(0.,eps)],eps,[False,False]) == "UNIDENTIFIED"
+    assert classify([(0.,eps)],eps,[True]) == "IMPRECISE"
+
+
+def test_policy_pipeline_does_not_import_an_estimator():
+    import subprocess
+    program = """
+from src.step_b import _independent
+from src.copy_clock import copy_batch
+from src.policy_trials import select_grid, run_comparisons, _domain
+from src.trials import Recorder
+_independent()
+grid = [dict(policy=k, val=dict(R_T=0.,E_T=60.)) for k in _domain()]
+select_grid(grid)
+_independent()
+"""
+    subprocess.run([sys.executable, "-B", "-c", program], cwd=TRACK, check=True)
+
+
+@pytest.mark.parametrize("arm,rho", ARMS + [(k.UNCOUPLED,None)])
+def test_discrete_native_matches_scalar_on_unit_addresses(arm,rho):
+    from src import copy_clock, trials
+    from dataclasses import fields
+    for i, policy in enumerate((policies.Constant(.625),policies.Threshold(285,240,True))):
+        address = dict(experiment="clock_unit", scenario=S1, kernel=trials.arm_name(arm,rho),
+                       policy=f"unit{i}", split="unit")
+        batch = copy_clock.copy_batch(range(1),address,S1,DET,arm,rho,policy)
+        if batch is None:
+            assert copy_clock._compiled() is None
+            batch = trials._batch(range(1),address,S1,DET,arm,rho,policy,None,None)
+        tr = engine.run(policy,kernel=arm,scenario=S1,init=DET,rho=rho,
+                        rng=make_rng(**address,traj_idx=0))
+        for field in fields(engine.Ledger):
+            np.testing.assert_array_equal(batch[field.name][0],
+                [getattr(v,field.name) for v in tr.ledgers], err_msg=field.name)
+        for key in ("n","u","y","total_copies","max_k"):
+            np.testing.assert_array_equal(batch[key][0],getattr(tr,key),err_msg=key)
+        assert trials._check(batch,arm,False) < P["ledger_atol"]

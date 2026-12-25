@@ -16,7 +16,7 @@ def fingerprint():
     hashes = {p.name:sha(plain(p)) for p in sorted((TRACK/"src").glob("*")) if p.suffix in (".py", ".c")}
     config, spec = sha(plain(SPEC)), sha(plain(TRACK/"SPEC.md"))
     if (config != "c6b39d21d281659cc9c1968881d3e11d40bf2646c13aeaca217c0b927903d26a"
-            or spec != "f7ab41d1c691071ecd5f59589041434658f9d4fc06562afb8b0b0a5d999458b7"):
+            or spec != "92b9f4c15c3ade9de2030258b42383e6791851e3ff7955e3494db951678ed4bf"):
         raise ValueError("unrecognized frozen specification")
     dirty = bool(git("status", "--porcelain", "--untracked-files=all"))
     if dirty:

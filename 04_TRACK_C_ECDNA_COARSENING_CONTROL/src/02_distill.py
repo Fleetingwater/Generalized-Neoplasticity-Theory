@@ -14,7 +14,8 @@ TRACK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TRACK), str(TRACK.parent / "scripts")]
 
 from repo_setup import check_run, external, plain, read_config, sha, valid
-from src.config import P, SPEC, smoke_address
+from src.config import CFG, P, SPEC, smoke_address
+from src.routing import MODE
 
 
 def verify(tr):
@@ -45,7 +46,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--source-run-id", required=True)
     parser.add_argument("--result-id", required=True)
-    parser.add_argument("--mode", choices=("smoke", "w2_shibata", "explore_q1_q2_q3"), default="smoke")
+    parser.add_argument("--mode", choices=("smoke", "w2_shibata", "explore_q1_q2_q3", MODE), default="smoke")
     args = parser.parse_args()
     work, _ = read_config()
     folder = external(work / "C" / valid(args.source_run_id))
@@ -54,6 +55,10 @@ def main():
     result = plain(TRACK / "results" / valid(args.result_id))
     if result.exists():
         raise FileExistsError("never replace a previous result")
+    if args.mode == MODE:
+        if args.source_run_id != MODE or args.result_id != MODE:
+            raise ValueError("wrong Step B ID")
+        return decoupled(folder, result)
     if args.mode != "smoke":
         return formal(external(folder/args.mode), result, args)
     check_run(folder)
@@ -120,6 +125,42 @@ def formal(folder,result,args):
     fingerprint()
     publish(result,out,manifest)
     print("EXPLORATORY_ONLY",args.mode,result.name,meta["sample_flow"]["included"],"included")
+
+
+def decoupled(base, result):
+    from src.provenance import load_verified, W2, fingerprint
+    from src.step_b_tables import tables
+    folder, companion = external(base/"simulation"), external(base/W2)
+    meta, summary = load_verified(folder, MODE, MODE)
+    wm, w2 = load_verified(companion, W2, MODE)
+    if meta["source_commit"] != wm["source_commit"]:
+        raise ValueError("source mismatch between Step B modules")
+    out, inputs = tables(folder,summary,w2)
+    # Each verified run.json contains the complete SHA256 inventory of its raw batches.
+    for prefix, path, info in (("simulation",folder,meta),("w2",companion,wm)):
+        inputs[prefix+"_run.json"] = sha(path/"run.json")
+        inputs.update({prefix+"_"+k.replace("/","_"):v for k,v in info["files"].items()
+                       if not k.endswith(".npz")})
+    gate = summary["step_a"]
+    inputs["step_a_manifest"] = gate["manifest_sha256"]
+    inputs.update({"step_a_"+k:v for k,v in gate["outputs"].items()})
+    manifest = dict(schema_version="1.0", reproduction_mode=MODE, status="EXPLORATORY_ONLY",
+                    source_run_id=MODE, result_id=MODE, historical_joint=gate["historical_joint"],
+                    step_a_commit=gate["commit"], S0_Q1=gate["S0"], S1_K0=gate["S1"],
+                    source_commit=meta["source_commit"], source_dirty=meta["source_dirty"],
+                    source_sha256=meta["source_sha256"], python=meta["python"], numpy=meta["numpy"],
+                    config_sha256={SPEC.name:meta["config_sha256"],"SPEC.md":meta["spec_sha256"]},
+                    input_sha256=inputs, sample_flow=meta["sample_flow"], w2_sample_flow=wm["sample_flow"],
+                    raw_inventory="simulation_run.json binds every individual batch SHA256",
+                    batches=summary["batches"], max_residual=summary["max_residual"],
+                    rng_namespace=CFG["rng"]["active"], bootstrap_reps=CFG["inference"]["bootstrap_reps"],
+                    discrete_backend=summary["backend"], simulation_seconds=meta["elapsed_seconds"],
+                    policy_seconds=summary["policy_seconds"], q1_seconds=summary["q1_seconds"],
+                    w2_seconds=wm["elapsed_seconds"], elapsed_seconds=meta["elapsed_seconds"]+wm["elapsed_seconds"],
+                    output_sha256={k:sha256(v.encode()).hexdigest() for k,v in out.items()})
+    fingerprint()
+    publish(result,out,manifest)
+    print("EXPLORATORY_ONLY",MODE,summary["paths"],"paths",w2["records"],"pairs",flush=True)
 
 
 def publish(result,out,manifest):

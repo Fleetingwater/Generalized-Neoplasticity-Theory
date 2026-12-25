@@ -134,7 +134,7 @@ def _control(calibrated, policy, endpoint):
     return bool(calibrated)
 
 
-def score_holdouts(cells, *, scenario, init, source_arm, calibrated, converged, supported):
+def score_holdouts(cells, *, scenario, init, source_arm, calibrated, converged, supported, step_b=False):
     """Score all policies and near solutions together. Calibration flags can be per endpoint."""
     policies = CFG["Q1"]["P_test"]
     if set(cells) != set(policies):
@@ -154,7 +154,7 @@ def score_holdouts(cells, *, scenario, init, source_arm, calibrated, converged, 
             raise ValueError("independent iid reference samples must not reuse each other or test")
         baseline = marginal_w1(a, b)
         eps = max(CFG["Q1"]["eps_Y_floor"], CFG["Q1"]["iid_multiplier"] * baseline)
-        if source_arm == CFG["stage1"]["gate"]:
+        if step_b or source_arm == CFG["stage1"]["gate"]:
             eps = CFG["Q1"]["eps_Y_floor"]
         _, true_r = _sample(test)
         report = dict(L_Y_iid_baseline=baseline, eps_Y=eps, eps_R=CFG["Q1"]["eps_R"],
@@ -191,6 +191,12 @@ def score_holdouts(cells, *, scenario, init, source_arm, calibrated, converged, 
             key = endpoint+"_status"
             for row in candidates:
                 row[key] = classify([row[interval]], eps, [row[flag]])
+            if step_b:
+                report[key+"_descriptive"] = classify(
+                    [row[interval] for row in candidates], eps, [row[flag] for row in candidates])
+                if not converged:
+                    report[key] = "OPTIMIZATION_UNRELIABLE"
+                    continue
             report[key] = classify([row[interval] for row in candidates], eps,
                                    [row[flag] for row in candidates],
                                    calibrated=_control(calibrated, policy, endpoint),
