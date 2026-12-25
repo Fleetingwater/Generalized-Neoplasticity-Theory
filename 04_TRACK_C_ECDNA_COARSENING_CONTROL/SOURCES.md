@@ -66,3 +66,18 @@ $$
 因此即使 $n$ 已知且无检测误差，$(a,a+1)$ 与 $(a,a)$ 在所有给定总数下具有相同的无标签折叠律，原参数却分别为 $1/(2a+2)$ 与 $1/(2a+1)$。仅凭配对表不能保证唯一识别。
 
 任何进一步约束须说明真实总数模型、检测误差、标签、低端并类或截尾、入选概率及分配族。按潜在分配求和，乘筛选概率后按入选概率归一。未见零值不能判定实际低端处理。按 $S$ 分箱的 $\sum(C_1-C_2)^2/\sum S$ 只描述相对 $S/4$ 的偏离。三个过离散量无可追溯映射时不互用。识别不足时只报告可识别集合、敏感性包络或缺口。$B,c_k,c_{\rm dup}$ 保留为理论情景变量。W2 不验证闭环首越、治疗收益或跨政策预测能力。
+
+## 2026-12-25 · Stage-2 终审核查的近邻
+
+下列编号接续本页 R1–R18。表中注明所依据的论文类型和与本轨的差异。文献原式、模型假设与本轨结果分开解释，未重跑外部实验或代码。
+
+| 编号 | 出处与版本 | 已有结果及对本轨的限制 |
+|---|---|---|
+| R19 | West J et al. (2026). [Evolutionary Antifragile Therapy Is a Treatment Strategy to Suppress Drug Resistance by Exploiting Dose–Response Convexity](https://doi.org/10.1158/0008-5472.CAN-25-4262). *Cancer Research* 86(17), 4434–4445. | [原文](https://aacrjournals.org/cancerres/article/86/17/4434/787505/Evolutionary-Antifragile-Therapy-Is-a-Treatment)以 Hill 剂量反应和 Jensen 差量比较相同平均剂量的外源波动。这里的随机变量为女儿拷贝数，不能把单步曲率直接解释为多代路径风险。 |
+| R20 | Taleb NN & West J (2023). [Working with Convex Responses: Antifragility from Finance to Oncology](https://doi.org/10.3390/e25020343). *Entropy* 25(2), 343. | [§3.4，式 12–13](https://www.mdpi.com/1099-4300/25/2/343)给出 Hill 二阶导数及拐点，两侧波动效应有直接数学前例。 |
+| R21 | Lee JJ-K et al. (2026). [Evolution of oncogene amplification across 86,000 cancer cell genomes](https://doi.org/10.64898/2026.02.12.705658). *bioRxiv*，2026-04-30 版预印本。 | [模拟器方法](https://pmc.ncbi.nlm.nih.gov/articles/PMC12918801/)含密度依赖分裂、拷贝依赖死亡和互补二项分配。固定分配概率与 K2 的随机概率有区别，不提供 WC11 的预算或政策标定。 |
+| R22 | Münch K et al. (2019). [Evolutionary model for the unequal segregation of high copy plasmids](https://doi.org/10.1371/journal.pcbi.1006724). *PLOS Computational Biology* 15(3), e1006724. | 高拷贝质粒负担与姐妹分配已有模型，比较量为长期增长率。本轨的有限窗首越是不同终点。 |
+| R23 | Weinreich DM et al. (2026). [Wanted: A population genetic theory of biological noise regulation](https://doi.org/10.1371/journal.pgen.1012066). *PLOS Genetics* 22(3), e1012066. | Opinion，附简化模型。讨论噪声的 Jensen 代价、适应机会及其对环境和时间尺度的依赖，不能推出本轨某个 ρ 最优。 |
+| R24 | Scanu E, Werner B & Huang W (2025). [The maintenance and de-mixing of extrachromosomal DNA variants in single cells](https://doi.org/10.1101/2024.10.22.619675). *bioRxiv*，2025-07-26 修订版预印本。 | [作者稿](https://pmc.ncbi.nlm.nih.gov/articles/PMC12330626/)讨论变体切换与混合细胞比例的中间峰值。切换率不同于姐妹分配的 ρ，混合比例也不能替代首越风险。 |
+
+**与 R5 的重叠。** [Gnanasekar 等（2026），图 3h–i 及方法](https://www.nature.com/articles/s41588-026-02879-2)比较了最适拷贝状态与初态一致或偏移时固定、随机继承的相对收益。该研究的成像代理量不能直接换算为本模型的整数拷贝数。R5、R19、R20 分别约束了收益换序和 Hill 曲率方面的原创性主张。它们没有直接给出 WC11 的闭环风险排序。本轨的[止损判断](SPEC.md)还考虑了缺少外部生物和临床约束这一限制。

@@ -1,65 +1,84 @@
 # Track C · ecDNA inheritance and adaptive control
 
-**Stage 1 · 2026-12-25 · `STAGE1_EXPLORATION_COMPLETE (CONFIRM_LOCKED)`**
+**2026-12-25 · `ARCHIVED_STAGE1_EXPLORATION_ONLY (STAGE2_CANCELLED; CONFIRM_LOCKED)`**
 
-[Results · 结果索引](results/SUMMARY.md) · [Step B tables](results/stage1_step_b/SUMMARY.md) · [Protocol](SPEC.md) · [Frozen settings](configs/spec_frozen.json) · [Sources](SOURCES.md)
+[结果索引](results/SUMMARY.md) · [原始汇总](results/stage1_step_b/SUMMARY.md) · [归档规格](SPEC.md) · [冻结配置](configs/spec_frozen.json) · [文献与数据](SOURCES.md)
 
-**Does a policy transfer when the inheritance law changes?** At WC11, one fixed policy reversed its risk ranking against constant exposure. After separate searches for each kernel, none of six primary comparisons met the reversal criterion. All findings are exploratory.
+**Stage 1 closed with exploratory results only.** A policy trained on one inheritance law reversed its risk ranking against continuous treatment in one transfer setting. After separate searches for each kernel, none of six primary comparisons met the reversal criterion. Stage 2 was cancelled. The confirmation pool was never opened and remains permanently locked.
 
-## Model · 研究范围
+## Closure · 结项决定
 
-这是无量纲机制模型。每拍共享 580 RU，先维护、再为分裂抽签扣账。最大逐拍资源残差为 **1.14 × 10⁻¹³ RU**。政策只能读取时钟、带噪总量观测和既往动作，无法读取拷贝数、继承核、真实群体状态或结局标签。S0 的拷贝成本为零，S1 有维护、复制和增殖负担。
+2026-12-25 红队终审建议缩小范围、修改设计后再立项。项目随后依据[工作流 §5](../00_GOVERNANCE/PARADIGM_WORKFLOW_v1.1.md)决定止损，取消 Stage-2、二项初态敏感性层和确认批。`confirm_reserved_pool` 从未解封，永久封存。[治理记录](../00_GOVERNANCE/AUDIT_LOG.md)区分了审计建议与项目决定。
 
-[继承核](src/kernels.py)以等分的 K0 Mendelian 为基准。K1 为互补二项分配，K2 为 Beta–Binomial 过离散分配（ρ = 0.10、0.25）。K3、K4 是同矩消融。独立抽取姐妹边缘分布的 `K1_Uncoupled_Marginal` 可产生拷贝净源汇，只作诊断。资源守恒与拷贝守恒分开核查。
+[近邻研究](SOURCES.md)已覆盖两项拟议贡献。Taleb & West（2023）和 West 等（2026）讨论 Hill 拐点两侧的曲率和 Jensen 效应。Gnanasekar 等（2026）展示了固定与随机 ecDNA 继承的相对收益如何随最适拷贝状态变化。外源剂量波动与子代分配的作用对象不同，但共享的数学原理已有前例。当前药效方向与资源成本缺少足够的生物或临床依据，继续扩充能回答的新增问题有限。归档只保留选定模型和工作点的探索结果。
 
-**WC11 原 8/8 风险带筛查 FAIL，单次探索例外 APPROVED。** 只满足 7/8 项，S1 Tight 为 22/400 = 0.055，低于 0.06。固定初态为 271 个零拷贝和 9 个六拷贝单元，后者位于 Hill 抗性曲线的凹区平台。以下结果条件于这个经过筛选的工作点、60 拍观察窗和有限政策网格，不能推及临床疗效。
+## Scope · 模型与准入
 
-## Control · 固定迁移与逐核调优
+WC11 从 271 个零拷贝、9 个六拷贝单元开始，观察 60 拍。每拍补入 580 RU，未用余额作废。**逐拍资源预算闭合**的最大绝对残差为 1.14 × 10⁻¹³ RU。该数值只检查账目一致性，资源单位没有物理质量或能量标定。控制器只读时钟、带噪总量和既往动作。S0 无拷贝成本，S1 有拷贝相关维护、复制和增殖负担。
 
-Step B 共 **2,685,400 条新轨迹**。Q2/Q3 从训练到评分采用[离散模型](src/sim_engine.py)，独立于 Q1 的 EKF。每候选训练、验证、测试分别为 200、400、2,000 条。恒定低剂量对照的暴露目标在训练期冻结。
+**WC11 原 8/8 筛查 FAIL，单次探索例外 APPROVED。** 仅 7/8 项入带，S1 Tight 为 22/400 = 0.055，低于 0.06。开发中使用过 K0 风险和政策优势选点。以下区间均条件于固定初态、所选设计与冻结的拟合和政策选择，不能据此推断临床疗效。
 
-Δ = R_T(CIS) − R_T(AT)。CIS 持续使用最大强度，AT 按观测阈值切换。Δ 为正表示 AT 在 60 拍内首次超过 340 的风险较低。下表为强制停药类，区间来自 10,000 次整轨迹重抽，按登记比较族同时覆盖，条件于选定政策。
+## Control · 政策迁移与重调
 
-| S0 · 95% simultaneous intervals | K0 Mendelian | K2（ρ = 0.25） |
+Step B 共 2,685,400 条新轨迹。Q2/Q3 用[离散模型](src/sim_engine.py)独立评估，无 EKF 依赖。政策基准 `K0_Mendelian` 以等分为主，正拷贝母本有 0.01 的对称突变概率。完全等分的 `K0_ExactTwoType` 另作校准和额外对照。K1 为互补二项核，K2 为过离散 Beta–Binomial 核。
+
+Δ = R_T(CIS) − R_T(AT)。CIS 持续使用最大强度，AT 依据观测切换。Δ 为正表示 AT 在观察窗内首次超过 340 的风险较低。下表为强制停药类，每项测试 2,000 条轨迹，95% 同时区间按登记比较族进行 10,000 次整轨迹重抽。
+
+| S0 · WC11 | K0 Mendelian 的 Δ | K2（ρ = 0.25）的 Δ |
 |---|---:|---:|
-| [Q2 · 固定迁移](results/stage1_step_b/q2_migration.csv) | +0.5010 [+0.4665, +0.5355] | −0.2890 [−0.3235, −0.2545] |
-| [Q3 · 逐核调优](results/stage1_step_b/q3_fair_search.csv) | +0.4960 [+0.4670, +0.5250] | +0.0265 [−0.0025, +0.0555] |
+| [Q2 固定迁移](results/stage1_step_b/q2_migration.csv) | +0.5010 [+0.4665, +0.5355] | −0.2890 [−0.3235, −0.2545] |
+| [Q3 逐核重调](results/stage1_step_b/q3_fair_search.csv) | +0.4960 [+0.4670, +0.5250] | +0.0265 [−0.0025, +0.0555] |
 
-- **Q2** 在 S0 把 K0 选中的 (310, 265) 直接迁移到该 K2 格，满足同约束下 K0 下界 > +0.08、目标上界 < −0.08 的反转标准。两类政策选中同一规则并共用样本，只计一次现象。
-- **Q3** 该 K2 格另选 (285, 240)。两情景主比较 **0/6** 反转。含 CIS 的嵌套类在验证集 16/16 满足风险约束，0/16 选中 CIS。搜索只在冻结网格内择优。
-- **首越与持续负担** 分开看。D_T 为各时点群体总量除以 340 后的时间平均。Q3 强制停药类下，S0 K2（ρ = 0.10）首越风险从 0.3070 降至 0.0075，D_T 却从 0.365 升至 0.779。其余三个 K2 格的 D_T 为 CIS 0.217–0.286、AT 0.759–0.771。S1 两格的首越均为零，重抽退化，不能判定等效。
+**Q2 仅一处达到预登记双向反转。** S0 源核选中的 AT(310, 265) 迁移至 K2（ρ = 0.25）后，K0 下界高于 +0.08、目标上界低于 −0.08。两政策类共用同一规则和测试样本。该结论只涉及这条迁移政策。
 
-### Matched moments · 同矩消融
+恒定低剂量 `u_const = 0.356` 按 **K0 源核训练暴露** 冻结，测试总暴露为 21.36。K1 和两档 K2 上恒定剂量的首越风险点估计均低于迁移 AT。目标核的实际暴露不同，无法单独归因于给药时序。
 
-给定母本拷贝数 k，K1、K3、K4 的单女儿均值为 k、方差为 k/2，姐妹协方差为 −k/2。K3 在 k ≥ 2 时单步不会到零，k = 1 时三核均有 1/4 的单女儿零拷贝概率。K4 允许罕见的极端跳跃。
-
-| Q2 · CIS 首越风险 | K4 | K1 | K3 |
+| S0 评估核 | 迁移 AT 风险 | 恒定低剂量风险 | AT 实际平均暴露 |
 |---|---:|---:|---:|
-| S0 | 0.8015 | 0.6465 | 0.6340 |
-| S1 | 0.2130 | 0.0475 | 0.0440 |
+| K0 Mendelian | 0.4245 | 0.5505 | 21.768 |
+| K1 | 0.3195 | 0.1670 | 19.455 |
+| K2（0.10） | 0.3150 | 0.0240 | 18.104 |
+| K2（0.25） | 0.3170 | 0.0010 | 16.941 |
 
-点估计均为 **K4 > K1 ≈ K3**。向中低拷贝斜坡多步扩散、逐渐恢复敏感性，是值得检验的解释。消融同时改变单步到零的概率与其他尾部特征，当前比较无法识别哪条路径占主导，也未检验 K1 与 K3 等效。
+**Q3 强制停药类的 6 个主比较均未检出反转。** S0 的 K2（0.25）改选 (285, 240)，Δ 区间跨零。含 CIS 的嵌套类在验证集 16/16 通过包含关系检查，0/16 选中 CIS。该检查只说明设计一致，有限网格的结果不能排除其他条件下的反转。
 
-## Prediction · 二态替代与准入边界
+**点估计提示潜在的风险与连续负担权衡。** D_T 是总量除以 340 后的时间平均。S0 的 K2（0.10）从 CIS 改为重调后的强制 AT，风险从 0.3070 降至 0.0075，D_T 从 0.365 升至 0.779。S1 的两档 K2 在两政策下都未观察到首越，重抽退化，不能判定风险为零或两者等效。暴露也不能直接换算为毒性。
 
-[Step A](results/stage1_explore/SUMMARY.md) 原联合门禁维持 **FAIL_OR_UNIDENTIFIED · STOP**。S0 精确二态仅 35/36 收敛，一项风险误差区间为 [0.0040, 0.0840]，精度不足。S1 精确二态 36/36 收敛且 15/15 通过。ActiveDiag 35/36 收敛，风险仅 1/6 通过，只作参照，未扣除偏差。审计在看到校准结果后收窄范围，**S0 Q1 继续停机**。
+## Inheritance · 单代保护与多代风险
 
-[Q1 · 仅 S1](results/stage1_step_b/q1_s1_metrics.csv) 用因果矩近似拟合，按配对验证结果保留全部近等优解，再做精确离散闭环预测。有效 95% 同时区间上界须分别满足 L_Y ≤ 0.030、首越风险绝对误差 ≤ 0.080。保留[全部起点](results/stage1_step_b/q1_s1_starts_summary.csv)，不设收敛豁免。
+[K1、K3、K4](src/kernels.py) 给定母本 k 时，单女儿均值均为 k，方差为 k/2，姐妹协方差为 −k/2。首列对六拷贝母本的子代分布精确求和，保护函数为 $h(j)=j^3/(8+j^3)$。其余两列为 [Q2](results/stage1_step_b/q2_migration.csv) 中 60 拍 CIS 首越风险点估计。
 
-| 目标 | 收敛 | 留出政策结果 |
+| 继承核 | 初代平均保护 | S0 风险 | S1 风险 |
+|---|---:|---:|---:|
+| K1 二项分配 | 0.9367 | 0.6465 | 0.0475 |
+| K3 有限步长 | 0.9436 | 0.6340 | 0.0440 |
+| K4 极端跳跃 | **0.9254** | **0.8015** | **0.2130** |
+
+两情景均见 **K4 > K1 ≈ K3**，其中 ≈ 仅指点估计接近。K4 的初代平均保护最低，多代风险却最高。同矩或初代保护排序不足以普遍预测这里的风险排序。母本处在凹区也不能保证子代分布全在凹区。K3 从 k ≥ 2 单步不到零，后代仍可经 k = 1 到零。拷贝归零不等于细胞死亡。消融同时改变零态概率、中心停留和上尾，中间斜坡的多步扩散与其他机制的贡献尚未隔离。
+
+## Prediction · 二态替代的适用边界
+
+[Step A](results/stage1_explore/SUMMARY.md) 联合门禁维持 **FAIL_OR_UNIDENTIFIED · STOP**。S0 精确二态 35/36 收敛，一项风险误差区间为 [0.0040, 0.0840]，精度不足。S1 精确二态 36/36 收敛，15/15 通过。ActiveDiag 为并列诊断，35/36 收敛，风险 1/6 通过、5/6 精度不足，未扣除偏差。读取校准结果后，Q1 仅获准在 S1 继续，S0 保持停机。
+
+[Q1 · WC11/S1](results/stage1_step_b/q1_s1_metrics.csv) 保留[全部起点](results/stage1_step_b/q1_s1_starts_summary.csv)。完整近等优集在三项留出政策下做离散闭环预测。有效 95% 同时区间上界须满足 L_Y ≤ 0.030 和风险绝对误差 ≤ 0.080。
+
+| 评估范围 | 优化收敛 | 候选 × 政策 |
 |---|---:|---|
-| K0 Mendelian、K1、K3、K4、独立诊断臂 | 各 36/36 | 入集解 × 政策共 60/60 双端点 PASS |
-| K2 ρ = 0.10、0.25 | 34/36、31/36 | 均为 `OPTIMIZATION_UNRELIABLE`，AT_Low 风险重抽退化 |
+| 4 个拷贝守恒主核（K0 Mendelian、K1、K3、K4） | 各 36/36 | 54/54 双端点通过 |
+| 1 个单列非守恒诊断臂（K1_Uncoupled_Marginal） | 36/36 | 6/6 双端点通过 |
+| K2（0.10、0.25） | 34/36、31/36 | 均为 `OPTIMIZATION_UNRELIABLE`，AT_Low 风险重抽退化 |
 
-这组结果没有给出可靠的二态模型结构失配证据，也不保证近似拟合无偏。
+**60/60** 只涵盖优化可靠的四个主核和一个诊断臂。组合共享真值和政策，不能算作 60 个独立生物重复。低风险可削弱绝对误差门槛的区分力。通过只表示在这些单元内未观察到超标失配，不保证隐藏动力学已恢复。两档 K2 保持优化未决。
 
 ## W2 · Shibata 2026
 
-[MOESM13](SOURCES.md) 的 **7,031 对**记录在[六种筛选假设](results/stage1_step_b/w2_shibata_summary.csv)下，可见样本 ρ_mom = 0.26003，条件 ρ_K2 投影包络为 **[0.03744, 0.29486]**。两个冻结值都在端点之间，包络内部可有空隙，也没有置信区间含义。无标签镜像满足 ½ Beta(a,a+1) + ½ Beta(a+1,a) = Beta(a,a)，不同生成参数可给出相同观测分布。ρ_asym 与 ρ_K2 保持 `UNIDENTIFIED_UNDER_CURRENT_METADATA`，不能据此标定 K2 或资源成本。
+[MOESM13](SOURCES.md) 含 7,031 对记录，按工作表区分 42 个 Folder 和 3,924 个嵌套视野。这些层级不代表独立生物重复。可见样本 ρ_mom = 0.26003。[六种筛选假设](results/stage1_step_b/w2_shibata_summary.csv)的条件 ρ_K2 投影包络为 **[0.03744, 0.29486]**，内部可有空隙，不具备置信区间含义。筛选和无标签镜像非唯一性使 ρ_asym 与 ρ_K2 保持 `UNIDENTIFIED_UNDER_CURRENT_METADATA`。不能据此标定 K2、药效或资源成本。
 
-## Reproduce Step B · 独立复现
+## Historical reproduction · 历史复核
 
-从完整的里程碑克隆根目录运行。先按[首页](../README.md)激活 Python 环境，准备 C 编译器和约 4 GB 可用空间。将[原始 MOESM13 工作簿](SOURCES.md)按原文件名放在 `../local/work/pre_track_c_w2/`。下列命令在新副本检出[清单](results/stage1_step_b/repro_manifest.json)记录的计算提交，仅读取 Step A，避免覆盖已发布目录。使用相同软件和计算后端时，可逐字节比对六份结果。运行耗时和原始批次清单单独记录。
+本页对应归档文案。原始结果及其清单保留在 Git，未保留可重建的逐轨迹缓存。当前归档版 SPEC 与计算当时的指纹不同，直接在归档版启动正式计算会被拒绝。以下命令只复核仓库已归档的 Step B，在独立副本检出[原计算提交](results/stage1_step_b/repro_manifest.json)，仅读取 Step A。Stage-2 和确认批均未获执行授权。
+
+从完整克隆根目录运行，先按[首页](../README.md)激活 Python 环境，准备 C 编译器和约 4 GB 空间。请从[来源表](SOURCES.md)重新下载 MOESM13，核对 SHA256 并按原文件名放在 `../local/work/pre_track_c_w2/`。相同软件和后端下可比对六份结果，运行时间和原始文件清单另记。
 
 ```sh
 (
@@ -84,7 +103,3 @@ Step B 共 **2,685,400 条新轨迹**。Q2/Q3 从训练到评分采用[离散模
   done
 )
 ```
-
-## Stage 2 · 拟议路线
-
-待预注册检验亚阈值凸区爬坡与凹区平台的差异，并按 `init_fixed_N_binom` 增设二项初态敏感性层。确认批须另行冻结假设、比较族、预算与停止条件并取得批准。`confirm_reserved_pool` 继续封存。当前发布不启动 Stage 2。

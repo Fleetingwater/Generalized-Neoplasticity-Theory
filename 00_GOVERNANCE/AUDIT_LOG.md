@@ -33,3 +33,15 @@ GPT 独立审计签发 **APPROVE Q2+Q3+W2 + Q1(S1 ONLY, MODIFIED OPTION B)**。�
 - Q2/Q3 获准在 S0、S1 用独立离散政策样本运行。训练、选参、冻结、测试、评分不依赖 EKF。K0_Mendelian 仍是反转基线。K0_ExactTwoType 政策比较与非守恒诊断单列，不改变主族。固定迁移、独立搜索、训练冻结暴露和同约束双向反转判据不变。
 - Q1 只在 S1 的正式 K0 资格核验后运行。S0 记 `S0_Q1_STOPPED_PER_STEP_A_AUDIT`。不重跑或补抽 Step A。维持 36 起点、收敛判据、配对验证入集与完整近优集评价，不设 +1000 豁免。按原 0.030/0.080 和有效同时区间分别报告 PASS、IMPRECISE、MISMATCH。优化不可靠与候选冲突保留独立出口。ActiveDiag 的 0.0755、0.1150 仅作参照，不校正误差或替代门槛。
 - W2 独立核查 MOESM13，保持 `UNIDENTIFIED_UNDER_CURRENT_METADATA`。不标定 K2 或成本。新任务样本隔离，确认池封存。S1 Q1 结论不外推至 S0。
+
+## 2026-12-25 · Track C 红队终审与项目止损
+
+**项目结项状态**　`ARCHIVED_STAGE1_EXPLORATION_ONLY (STAGE2_CANCELLED; CONFIRM_LOCKED)`。
+
+红队报告 SHA256 为 `1ab84fde35eebd41907dc8ee3fa08ffbfc61d1cf638233d2a042127e1afbcd12`。原裁决 `NARROW / REVISE STAGE-2 DESIGN BEFORE SPEC` 要求先收窄并修改方案，没有批准当前草案启动或确认池解封。终审基于所报结果、确定性核算及文献，未独立复跑。研究负责人另据[工作流 §5](PARADIGM_WORKFLOW_v1.1.md)决定归档。Hill 曲率与 Jensen 效应、ecDNA 继承优势换序均有[直接前例](../04_TRACK_C_ECDNA_COARSENING_CONTROL/SOURCES.md)。当前外部生物与临床约束不足，新增投入的预期贡献有限。Stage-2、后置二项初态敏感性层和确认批全部取消，`confirm_reserved_pool` 未解封、永久封存。
+
+保留 WC11 原筛查 FAIL 与单次探索例外 APPROVED。[Step A](../04_TRACK_C_ECDNA_COARSENING_CONTROL/results/stage1_explore/SUMMARY.md) 联合 STOP、S0 Q1 停机、S1 精确二态通过及 ActiveDiag 参照不变。[Step B](../04_TRACK_C_ECDNA_COARSENING_CONTROL/results/SUMMARY.md) 只作探索。按终审 §2、§8 记录以下边界。
+
+- 逐拍资源预算闭合只检验账目。在 S0，固定 K0 政策迁移到 K2（ρ = 0.25）达到双向反转。0.356 为源核训练匹配剂量，目标核实际暴露有别。独立重调后强制停药主比较未检出反转（0/6）。嵌套类 16/16 验证检查只说明设计一致，风险与连续负担的权衡保留为点估计描述。
+- K4 初代平均保护最低，在同矩三核中 60 拍 CIS 风险点估计最高。中间斜坡、零态和上尾尚未隔离。S1 Q1 可靠单元的 60/60 分为四个守恒主核 54/54 与非守恒诊断 6/6。K2 两档优化未决。W2 保留 `UNIDENTIFIED_UNDER_CURRENT_METADATA`，不作外部标定。
+- 原计算提交、数值配置和[两阶段结果清单](../04_TRACK_C_ECDNA_COARSENING_CONTROL/results/SUMMARY.md)保持不变。[归档规格](../04_TRACK_C_ECDNA_COARSENING_CONTROL/SPEC.md)记录事后解释，不能替换当时的执行版本。按结项决定清理仓库外缓存、可重新下载的工作簿及临时审稿包，保留公开来源、工作簿指纹和独立复核入口。

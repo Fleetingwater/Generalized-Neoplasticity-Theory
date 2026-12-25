@@ -10,7 +10,7 @@ Under a finite budget, when does local expansion impair a system’s ability to 
 |---|---|---|
 | [A · Perturbation and recovery](02_TRACK_A_PERTURBATION_RECOVERY/README.md) | W2 frozen | 混池取样和撤除后时间断层使同谱系恢复无法识别。 |
 | [B1 · Resource governance](03_TRACK_B_RESOURCE_GOVERNANCE/README.md) | Archived | v0.3 未见预设风险反转。v0.4.1 超过时间上限，未作全批裁决。 |
-| [C · ecDNA inheritance and control](04_TRACK_C_ECDNA_COARSENING_CONTROL/README.md) | `STAGE1_EXPLORATION_COMPLETE (CONFIRM_LOCKED)` | 固定迁移在一个设置出现风险排序反转。逐核调优后 0/6 达到反转标准。[探索结果](04_TRACK_C_ECDNA_COARSENING_CONTROL/results/SUMMARY.md) |
+| [C · ecDNA inheritance and control](04_TRACK_C_ECDNA_COARSENING_CONTROL/README.md) | `ARCHIVED (Stage-1 Exploration Only; Confirm Pool Locked)` | WC11 中一处固定迁移达到风险反转标准，逐核重调后强制停药类未检出反转（0/6）。Stage-2 取消。[探索结果](04_TRACK_C_ECDNA_COARSENING_CONTROL/results/SUMMARY.md) |
 
 **B1 results.** The capped run recorded 49,639 of 60,416 planned paths in 5,905.459 seconds against a 2,700-second limit. Of these, 23,424 paths are verifiably within the time limit. None of the 12 in-window H1 comparisons met both the effect and precision thresholds. One maintenance packet pair out of 128 showed the full event sequence. [Closure record](03_TRACK_B_RESOURCE_GOVERNANCE/B1_CLOSURE_SUMMARY.md) · [Timing and results](03_TRACK_B_RESOURCE_GOVERNANCE/outputs/w4_exploration_v0.4.1/W4_V041_EXPLORATION_SUMMARY.md)
 
