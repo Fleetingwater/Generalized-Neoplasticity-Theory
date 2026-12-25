@@ -1,0 +1,68 @@
+{
+  "elapsed_seconds": 23.362445416976698,
+  "K0_FORMAL_GATE": "FAIL_OR_UNIDENTIFIED",
+  "step_b": "BLOCKED",
+  "max_residual": 1.1368683772161603e-13,
+  "rng_namespace": "explore_stage1_v2",
+  "bootstrap_reps": 10000,
+  "schema_version": "1.0",
+  "reproduction_mode": "explore_q1_q2_q3",
+  "submode": "full",
+  "status": "EXPLORATORY_ONLY",
+  "source_run_id": "stage1_explore_v1",
+  "result_id": "stage1_explore",
+  "source_commit": "c6220c5eb65564e77c131c43a1ef1c4c44dbd11a",
+  "source_dirty": false,
+  "source_sha256": {
+    "01_compute.py": "bd09b1565c3ab8d05e74738188112c5dd7c09b29e73075464ed4612d555bf69a",
+    "02_distill.py": "dec8a0f7c2916769eb485b31cf3718df5dff24286592bc33c5a615d73d613523",
+    "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "assessment.py": "690288e5a70a6cd5c5e0b602708e26980768d5dcbfbdcf48e81e298e17428016",
+    "config.py": "56da7c44d0a45d648f200a49c571537b483e0f9bca134711469e61d3882f37c4",
+    "count_clock.py": "2c63c7e91b4cb72e3b2f7f919e46c1d01ffbf289f12327eb68cfafcbabf62488",
+    "distillation.py": "a7adcf8c3df70ab39c1762f7ef80cb6e6ac7e6fc3111b1b8a154bac16324223f",
+    "ekf.py": "3b4a770834e9ec76495c0fb13072db71b33bb596491fc7f2bd6c1ae5c3dfc769",
+    "exploration.py": "067febf959aef2729df95962028abd904326aedb31a3fa698d8fd11fb850c4a8",
+    "fitting.py": "6f1d5060e80fae21e77d8c3fd6424a8f2b49aa63b8f83c4c7f056ae09240456f",
+    "kernels.py": "0af6c1ee5223c5c4fc686a752f16ba2e8c29362aeb748978d0ec7d9c27e25210",
+    "moment.c": "a594c4da37889085862688eebe68668bcc95b172c8df2e34754d16fb6e8e8b12",
+    "particle.py": "c7379366135d98ddb0a680009e8374049987cb01ece12f374d390ba5c9788183",
+    "policies.py": "52beab5b5007309c9a08532589ac368cfc6d3f3a1720e7bb1f01a3df416438a7",
+    "policy_trials.py": "651e28d584af4b81a3b67a28d6bd4b286ffe74497d2e71696cce01e37c395b14",
+    "prediction.py": "129655ad2893bf0da371ffb672a6a62c9fe44308bc25cb4b197a782b1df7e169",
+    "provenance.py": "9bbe9fbd15d537dbf0f586a552e80f2e50e2fb1c50e6984262dcb7a5a75d54e3",
+    "shibata.py": "aaee990fa928be075a0ed6d18832171fc6288fcc59ba00722c1bc48af481d918",
+    "sim_engine.py": "0403fdd8f4e5415d64875d9090f0fa68ca7168ddddd759bd3aff1ba1e1c36278",
+    "surrogate.py": "c36543e933624de32bf9d64ec32f486f7d688ebc84360f60b12969f97abcba57",
+    "trials.py": "c146fb9197efc19bff40a550dea794a4c64ffc5da710bb3edfc5c7465d873f6d"
+  },
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "config_sha256": {
+    "spec_frozen.json": "c6b39d21d281659cc9c1968881d3e11d40bf2646c13aeaca217c0b927903d26a",
+    "SPEC.md": "f7ab41d1c691071ecd5f59589041434658f9d4fc06562afb8b0b0a5d999458b7"
+  },
+  "input_sha256": {
+    "run.json": "51a7803db8148255b8594cfae8edf32b2b01b8b9ed57f30089d1e68ae7ceb332",
+    "summary.json": "b9fe73268f51de234c89df4c7728b5b626aab71d10de5d39d2c3781df3919d7c"
+  },
+  "sample_flow": {
+    "input": 113400,
+    "included": 113400,
+    "excluded": 0,
+    "exclusions": [],
+    "identity": "input = included + excluded",
+    "unit": "path"
+  },
+  "output_sha256": {
+    "SUMMARY.md": "7e6f7476d9302cd933422a4acd58bbcc7f71125bd6303988a3a5211876f9bd41",
+    "audit_units.csv": "cbb0a7f62ca316d22fea0d579dc18abf1ebd41c8e5c236581aa35b7ac61f1070",
+    "key_metrics.csv": "e5ce83881ea6001df24d4f60545682dc3e8f1080043bd96e448c977a36c33605",
+    "starts.csv": "c333e9ea89287da404010aea21cee3b6efc13b94f500d9dfc5726300b99053de",
+    "candidates.csv": "26cb5b98be7398e0944956fe9272a03da9cda85c032e71c57adfdd2e7f39a2a9"
+  },
+  "markdown_normalization": {
+    "operation": "Remove trailing ASCII spaces before LF in SUMMARY.md",
+    "before_sha256": "9848a477caa952a9a293799adfeb0fc6bb6e1f81b80461dd60531da689c98ae2"
+  }
+}

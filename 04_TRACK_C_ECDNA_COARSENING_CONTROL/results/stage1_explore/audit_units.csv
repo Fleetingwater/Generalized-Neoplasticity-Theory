@@ -1,0 +1,4 @@
+init,scenario,arm,starts,converged,boundary,failed_or_unconverged,exhausted,numeric_failures,near,near_ids,reliable,family_size,paths,seconds,truth_validation_nll
+init_fixed_det,S0_ZeroCopyCost,K0_ExactTwoType,36,35,35,1,1,0,2,p5-s0 p7-s0,False,6,31800,19.47776995896129,134471.28960530134
+init_fixed_det,S1_ModCopyBurden,K0_ExactTwoType,36,36,36,0,0,0,5,p5-s9 p5-s2 p5-s0 p7-s0 p13-s0,True,15,49800,22.362183584016748,132562.66491762275
+init_fixed_det,S1_ModCopyBurden,TrueTwoType_ActiveDiag,36,35,31,1,1,0,2,p13-s0 p13-s6,False,6,31800,23.290747958992142,135171.39365637617

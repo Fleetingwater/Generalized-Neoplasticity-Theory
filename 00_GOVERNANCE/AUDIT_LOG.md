@@ -17,3 +17,9 @@ GPT 独立签核 **APPROVE SPEC AMENDMENT & LAUNCH EXPLORATION**。科学 Blocke
 WC11 原 8/8 风险带筛查 **FAIL**，本次一次性探索例外 **APPROVED**。S1 Tight 的 22/400 和 107/2000 均低于 0.06。选点已使用 K0 的 CIS−AT 正优势，400 条筛查、2000 条滚动及前二候选 12/12 均属开发证据，结论仅限该条件设计。W2 保留 `UNIDENTIFIED_UNDER_CURRENT_METADATA`。
 
 正式 K0 门禁先于 K1–K4。新流 `explore_stage1_v2` 下两层各 36 起点、完整近等优集、每端点按实际族整轨迹重抽。只有两层均 PASS 方可继续。未通过即停止，保留失败、冲突及全部候选，不通过重抽或修改容差争取放行。活跃二态诊断单列。反转须用冻结后独立评估流。确认池继续封存。
+
+## 2026-12-25 · Track C 正式 K0 门禁停机
+
+代码提交 `c6220c5eb65564e77c131c43a1ef1c4c44dbd11a`，工作树干净。新探索流完成 3 个单元、108 个起点、113,400 条轨迹。[正式门禁](../04_TRACK_C_ECDNA_COARSENING_CONTROL/results/SUMMARY.md)为 **FAIL_OR_UNIDENTIFIED**。S0 有一个 13p 起点达到搜索上限，另有一项风险误差上界 0.0840 超过 0.080。S1 全部通过。活跃真二态诊断独立记录。未启动 Step B、Q2/Q3 或正式 W2，无补样、删解、重跑或确认池访问。
+
+[复现清单](../04_TRACK_C_ECDNA_COARSENING_CONTROL/results/stage1_explore/repro_manifest.json)绑定源码、规格、运行清单和蒸馏表。完整原始记录按研究者要求留在仓库外供复核。
